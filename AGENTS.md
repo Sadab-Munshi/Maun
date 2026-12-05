@@ -16,7 +16,7 @@ Three parts, in one repository:
 |---|---|---|
 | `backend/` | The relay: one Cloudflare Worker plus a Durable Object per account. TypeScript. | Cloudflare Workers, tested in Cloudflare's local runtime |
 | `android/` | The app: Kotlin, Jetpack Compose, libsignal, WebRTC, MapLibre. | Android 10 and newer |
-| `site/` | The landing page: one static HTML/CSS page, no JavaScript and no build step. See [site/README.md](site/README.md). | Cloudflare Pages, or any static host |
+| `site/` | The landing page: static HTML/CSS, no browser JavaScript and no build step, plus two Pages Functions in `functions/` at the repo root (`/download`, `/releases`). See [site/README.md](site/README.md). | Cloudflare Pages (deploy from the repo root so `functions/` is included) |
 
 The version is `versionCode` and `versionName` in
 `android/app/build.gradle.kts`. Nothing else is authoritative.
