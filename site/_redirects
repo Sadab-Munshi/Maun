@@ -1,5 +1,3 @@
-# Stable links that never need editing when a new version ships.
-/download   https://github.com/Sadab-Munshi/Maun/releases/latest   302
-/releases   https://github.com/Sadab-Munshi/Maun/releases          302
+# /download and /releases are served by Pages Functions (see /functions at the
+# repo root), so they are NOT listed here. Only stable aliases remain.
 /source     https://github.com/Sadab-Munshi/Maun                   302
-/security   https://github.com/Sadab-Munshi/Maun/blob/main/docs/SECURITY.md   302
