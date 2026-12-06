@@ -18,6 +18,15 @@ object DeviceAuthorization {
     }
 
     private val LABEL = "maun:device-authorize:v1\n".toByteArray(Charsets.US_ASCII)
+    private val REVOKE_LABEL = "maun:device-revoke:v1\n".toByteArray(Charsets.US_ASCII)
+
+    /** Experimental account-signed revocation using a single-use challenge. */
+    fun revocationTranscript(accountKey: ByteArray, deviceId: ByteArray, challenge: ByteArray): ByteArray {
+        require(accountKey.size == ACCOUNT_KEY_BYTES)
+        require(deviceId.size == DEVICE_ID_BYTES)
+        require(challenge.size == CHALLENGE_BYTES)
+        return REVOKE_LABEL + accountKey + deviceId + challenge
+    }
 
     /** Canonical bytes for an account signature. Sizes alone do not validate keys. */
     fun transcript(

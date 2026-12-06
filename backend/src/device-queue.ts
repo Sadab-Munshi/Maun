@@ -6,7 +6,7 @@ import { DELIVERY_WINDOW, KIND_MESSAGE, KIND_PREKEY_MESSAGE, MAX_BODY_BYTES, QUE
 /** Experimental bound on retry tombstones, including already acknowledged messages. */
 export const DEVICE_DEDUP_CAP = 10_000;
 
-export type EnqueueResult = "stored" | "duplicate" | "conflict" | "full" | "invalid";
+export type EnqueueResult = "stored" | "duplicate" | "conflict" | "full" | "invalid" | "not_active";
 export type DeviceDelivery = { seq: number; sender: string; senderDevice: string; kind: number; body: Uint8Array; token: string; at: number };
 
 function isId(value: string, length: number): boolean {
@@ -53,6 +53,7 @@ export class DeviceQueue {
     const sql = this.storage.sql;
     return this.storage.transactionSync(() => {
       const now = Date.now();
+      if (!sql.exec("SELECT 1 FROM md_devices WHERE device_id = ? AND revoked_at IS NULL", deviceId).toArray().length) return "not_active";
       sql.exec("DELETE FROM mdq_messages WHERE expires <= ?", now);
       sql.exec("DELETE FROM mdq_dedup WHERE expires <= ?", now);
       const prior = sql.exec("SELECT digest FROM mdq_dedup WHERE device_id = ? AND sender = ? AND sender_device = ? AND message_id = ?", deviceId, sender, senderDevice, messageId).toArray()[0];
@@ -73,7 +74,7 @@ export class DeviceQueue {
   pending(deviceId: string, after: number): DeviceDelivery[] {
     if (!isId(deviceId, 32) || !Number.isSafeInteger(after) || after < 0) return [];
     return this.storage.sql.exec(
-      "SELECT seq, sender, sender_device, kind, body, token, created FROM mdq_messages WHERE device_id = ? AND seq > ? AND expires > ? ORDER BY seq LIMIT ?",
+      "SELECT seq, sender, sender_device, kind, body, token, created FROM mdq_messages WHERE device_id = ? AND seq > ? AND expires > ? AND EXISTS (SELECT 1 FROM md_devices WHERE md_devices.device_id = mdq_messages.device_id AND revoked_at IS NULL) ORDER BY seq LIMIT ?",
       deviceId, after, Date.now(), DELIVERY_WINDOW,
     ).toArray().map((row) => ({
       seq: row.seq as number, sender: row.sender as string, senderDevice: row.sender_device as string, kind: row.kind as number,
@@ -85,7 +86,7 @@ export class DeviceQueue {
   acknowledge(deviceId: string, seq: number, token: string): boolean {
     if (!isId(deviceId, 32) || !isId(token, 32) || !Number.isSafeInteger(seq) || seq <= 0) return false;
     return this.storage.sql.exec(
-      "DELETE FROM mdq_messages WHERE device_id = ? AND seq = ? AND token = ? AND expires > ? RETURNING seq",
+      "DELETE FROM mdq_messages WHERE device_id = ? AND seq = ? AND token = ? AND expires > ? AND EXISTS (SELECT 1 FROM md_devices WHERE md_devices.device_id = mdq_messages.device_id AND revoked_at IS NULL) RETURNING seq",
       deviceId, seq, token, Date.now(),
     ).toArray().length === 1;
   }

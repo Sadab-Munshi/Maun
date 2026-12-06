@@ -1,6 +1,7 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { deviceAuthorizationTranscript, type DeviceAuthorization } from "../src/device-authorization";
+import { deviceAuthorizationTranscript, deviceRevocationTranscript, type DeviceAuthorization } from "../src/device-authorization";
+import { DeviceQueue } from "../src/device-queue";
 import { DeviceRegistry, MAX_ENROLLMENT_CHALLENGES } from "../src/device-registry";
 import { makeDevice, makeIdentity, randomBytes } from "./helpers";
 
@@ -79,6 +80,53 @@ describe("experimental device registry storage", () => {
       }
       expect(await registry.enroll(nextChallenge, await makeRecord(account, nextChallenge))).toBe("full");
       expect(Number(state.storage.sql.exec("SELECT COUNT(*) AS n FROM md_devices").one().n)).toBe(64);
+    });
+  });
+
+  it("revokes with an account signature, consumes the challenge, and clears only that device", async () => {
+    const account = await makeIdentity();
+    const stranger = await makeIdentity();
+    const stub = env.MAILBOX.get(env.MAILBOX.idFromName(account.mailboxId));
+    await runInDurableObject(stub, async (_, state) => {
+      const registry = new DeviceRegistry(state.storage, account.publicKey);
+      const queue = new DeviceQueue(state.storage);
+      const firstChallenge = registry.issueChallenge()!;
+      const first = await makeRecord(account, firstChallenge);
+      expect(await registry.enroll(firstChallenge, first)).toBe("registered");
+      const secondChallenge = registry.issueChallenge()!;
+      const second = await makeRecord(account, secondChallenge);
+      expect(await registry.enroll(secondChallenge, second)).toBe("registered");
+      const hex = (bytes: Uint8Array) => Array.from(bytes, (v) => v.toString(16).padStart(2, "0")).join("");
+      const firstId = hex(first.deviceId);
+      const secondId = hex(second.deviceId);
+      const sender = "a".repeat(64);
+      const senderDevice = "b".repeat(32);
+      const msgId = "c".repeat(32);
+      expect(await queue.enqueue(firstId, sender, senderDevice, msgId, 2, new Uint8Array([1]))).toBe("stored");
+      expect(await queue.enqueue(secondId, sender, senderDevice, msgId, 2, new Uint8Array([1]))).toBe("stored");
+      const pending = queue.pending(firstId, 0)[0]!;
+      const nonce = registry.issueChallenge()!;
+      const transcript = deviceRevocationTranscript(account.publicKey, first.deviceId, nonce);
+      expect(await registry.revoke(nonce, first.deviceId, await stranger.sign(transcript))).toBe("bad_proof");
+      const signature = await account.sign(transcript);
+      const [revoked, send] = await Promise.all([
+        registry.revoke(nonce, first.deviceId, signature),
+        queue.enqueue(firstId, sender, senderDevice, "d".repeat(32), 2, new Uint8Array([2])),
+      ]);
+      expect(revoked).toBe("revoked");
+      expect(["stored", "not_active"]).toContain(send);
+      expect(queue.pending(firstId, 0)).toHaveLength(0);
+      expect(queue.acknowledge(firstId, pending.seq, pending.token)).toBe(false);
+      expect(await queue.enqueue(firstId, sender, senderDevice, "e".repeat(32), 2, new Uint8Array([3]))).toBe("not_active");
+      expect(queue.pending(secondId, 0)).toHaveLength(1);
+      expect(await registry.revoke(nonce, first.deviceId, signature)).toBe("challenge_invalid");
+      const replacementChallenge = registry.issueChallenge()!;
+      expect(await registry.enroll(replacementChallenge, await makeRecord(account, replacementChallenge, first.deviceId))).toBe("device_exists");
+      expect(state.storage.sql.exec("SELECT 1 FROM mdq_messages WHERE device_id = ?", firstId).toArray()).toHaveLength(0);
+      expect(state.storage.sql.exec("SELECT 1 FROM mdq_dedup WHERE device_id = ?", firstId).toArray()).toHaveLength(0);
+      const revokedRow = state.storage.sql.exec("SELECT revoked_at, revoke_signature FROM md_devices WHERE device_id = ?", firstId).one();
+      expect(revokedRow.revoked_at).not.toBeNull();
+      expect(new Uint8Array(revokedRow.revoke_signature as ArrayBuffer)).toEqual(signature);
     });
   });
 

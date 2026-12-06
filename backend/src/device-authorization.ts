@@ -6,6 +6,7 @@
 import { verifyDeviceSignature, verifyIdentitySignature } from "./crypto/signatures";
 
 const LABEL = new TextEncoder().encode("maun:device-authorize:v1\n");
+const REVOKE_LABEL = new TextEncoder().encode("maun:device-revoke:v1\n");
 export const ACCOUNT_KEY_BYTES = 32;
 export const DEVICE_ID_BYTES = 16;
 export const DEVICE_IDENTITY_BYTES = 32;
@@ -78,4 +79,18 @@ export async function verifyDeviceAuthorization(
   if (!(await verifyIdentitySignature(account, transcript, accountSignature))) return false;
   if (!(await verifyIdentitySignature(identity, transcript, identitySignature))) return false;
   return verifyDeviceSignature(auth, transcript, authSignature);
+}
+
+/** Experimental account-signed revocation, bound to a single-use challenge. */
+export function deviceRevocationTranscript(accountKey: Uint8Array, deviceId: Uint8Array, challenge: Uint8Array): Uint8Array {
+  if (accountKey.length !== ACCOUNT_KEY_BYTES || deviceId.length !== DEVICE_ID_BYTES || challenge.length !== DEVICE_CHALLENGE_BYTES) {
+    throw new RangeError("invalid revocation fields");
+  }
+  const out = new Uint8Array(REVOKE_LABEL.length + accountKey.length + deviceId.length + challenge.length);
+  let offset = 0;
+  for (const part of [REVOKE_LABEL, accountKey, deviceId, challenge]) {
+    out.set(part, offset);
+    offset += part.length;
+  }
+  return out;
 }

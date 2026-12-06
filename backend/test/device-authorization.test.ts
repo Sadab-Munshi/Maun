@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deviceAuthorizationTranscript as transcript, type DeviceType } from "../src/device-authorization";
+import { deviceAuthorizationTranscript as transcript, deviceRevocationTranscript, type DeviceType } from "../src/device-authorization";
 
 const account = new Uint8Array(32).fill(1);
 const device = new Uint8Array(16).fill(2);
@@ -17,6 +17,13 @@ describe("device authorization transcript", () => {
     const bytes = transcript(account, device, "web", identity, auth, challenge);
     expect(bytes.length).toBe(229);
     expect(await hexDigest(bytes)).toBe("dda15c3ca7a6ae7d2887a012af902761f70314411ca7244ad9d8bc39e4acd3cb");
+  });
+
+  it("matches the Android revocation vector", async () => {
+    expect(await hexDigest(deviceRevocationTranscript(account, device, challenge))).toBe(
+      "50b4a7c08afbd96d9d2764ed20f24d238f23566428843613491a99b15111663e",
+    );
+    expect(() => deviceRevocationTranscript(account, new Uint8Array(15), challenge)).toThrow();
   });
 
   it("binds every field and separates device types", () => {

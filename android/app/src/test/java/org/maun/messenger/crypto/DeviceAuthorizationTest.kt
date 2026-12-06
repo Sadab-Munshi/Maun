@@ -24,6 +24,18 @@ class DeviceAuthorizationTest {
     }
 
     @Test
+    fun `revocation layout matches the relay and rejects malformed fields`() {
+        val bytes = DeviceAuthorization.revocationTranscript(account, device, challenge)
+        assertEquals(
+            "50b4a7c08afbd96d9d2764ed20f24d238f23566428843613491a99b15111663e",
+            MessageDigest.getInstance("SHA-256").digest(bytes).toHex(),
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            DeviceAuthorization.revocationTranscript(account, ByteArray(15), challenge)
+        }
+    }
+
+    @Test
     fun `each field and device type is bound`() {
         fun changed(value: ByteArray) = value.copyOf().apply { this[0] = (this[0].toInt() xor 1).toByte() }
         fun transcript(a: ByteArray, d: ByteArray, t: DeviceAuthorization.Type, i: ByteArray, k: ByteArray, c: ByteArray) =

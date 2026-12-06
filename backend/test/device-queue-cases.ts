@@ -1,6 +1,7 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { DeviceQueue, DEVICE_DEDUP_CAP } from "../src/device-queue";
+import { DeviceRegistry } from "../src/device-registry";
 import { DELIVERY_WINDOW, MAX_BODY_BYTES, QUEUE_CAP_PER_SENDER } from "../src/protocol";
 import { makeIdentity, randomBytes } from "./helpers";
 
@@ -13,7 +14,15 @@ const id = (n: number) => n.toString(16).padStart(32, "0");
 async function inQueue(fn: (queue: DeviceQueue, storage: DurableObjectStorage) => Promise<void>) {
   const owner = await makeIdentity();
   const stub = env.MAILBOX.get(env.MAILBOX.idFromName(owner.mailboxId));
-  await runInDurableObject(stub, async (_, state) => fn(new DeviceQueue(state.storage), state.storage));
+  await runInDurableObject(stub, async (_, state) => {
+    new DeviceRegistry(state.storage, owner.publicKey);
+    for (const device of [deviceA, deviceB]) {
+      state.storage.sql.exec(`INSERT INTO md_devices
+        (device_id, type, identity_key, auth_key, challenge, account_signature, identity_signature, auth_signature, created_at)
+        VALUES (?, 'web', x'00', x'00', x'00', x'00', x'00', x'00', 1)`, device);
+    }
+    await fn(new DeviceQueue(state.storage), state.storage);
+  });
 }
 
 describe("experimental per-device queue", () => {

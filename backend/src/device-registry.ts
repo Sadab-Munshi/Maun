@@ -4,9 +4,12 @@
 import {
   ACCOUNT_KEY_BYTES,
   DEVICE_CHALLENGE_BYTES,
+  DEVICE_ID_BYTES,
+  deviceRevocationTranscript,
   verifyDeviceAuthorization,
   type DeviceAuthorization,
 } from "./device-authorization";
+import { verifyIdentitySignature } from "./crypto/signatures";
 
 export const ENROLLMENT_CHALLENGE_TTL_MS = 5 * 60 * 1000;
 export const MAX_ENROLLMENT_CHALLENGES = 8;
@@ -26,6 +29,7 @@ function snapshot(device: DeviceAuthorization): DeviceAuthorization {
 }
 
 export type EnrollmentResult = "registered" | "bad_proof" | "challenge_invalid" | "device_exists" | "full";
+export type RevocationResult = "revoked" | "bad_proof" | "challenge_invalid" | "not_active";
 
 /** One instance for one authenticated account's Durable Object storage. */
 export class DeviceRegistry {
@@ -49,8 +53,14 @@ export class DeviceRegistry {
       device_id TEXT PRIMARY KEY, type TEXT NOT NULL, identity_key BLOB NOT NULL,
       auth_key BLOB NOT NULL, challenge BLOB NOT NULL, account_signature BLOB NOT NULL,
       identity_signature BLOB NOT NULL, auth_signature BLOB NOT NULL,
-      created_at INTEGER NOT NULL
+      created_at INTEGER NOT NULL,
+      revoked_at INTEGER, revoke_challenge BLOB, revoke_signature BLOB
     )`);
+    // Experimental databases from the initial registry did not have revocation fields.
+    const columns = new Set(sql.exec("SELECT name FROM pragma_table_info('md_devices')").toArray().map((row) => row.name));
+    for (const column of ["revoked_at", "revoke_challenge", "revoke_signature"]) {
+      if (!columns.has(column)) sql.exec(`ALTER TABLE md_devices ADD COLUMN ${column} ${column === "revoked_at" ? "INTEGER" : "BLOB"}`);
+    }
   }
 
   /** Call only after authorizing this account to create an enrollment challenge. */
@@ -69,8 +79,8 @@ export class DeviceRegistry {
 
   /**
    * Verify a candidate, then atomically consume the unexpired challenge and
-   * insert the signed record. Authentication, device revocation, prekeys,
-   * account lifecycle, rate limits and discovery are NOT implemented here.
+   * insert the signed record. Socket authentication, prekeys, account
+   * lifecycle, rate limits and discovery are NOT implemented here.
    */
   async enroll(challenge: Uint8Array, candidate: DeviceAuthorization): Promise<EnrollmentResult> {
     const nonce = challenge.slice();
@@ -92,6 +102,40 @@ export class DeviceRegistry {
         entry.accountSignature, entry.identitySignature, entry.authSignature, now);
       sql.exec("DELETE FROM md_enrollment_challenges WHERE nonce = ?", hex(nonce));
       return "registered";
+    });
+  }
+
+  /**
+   * Revoke only with an account signature and a live single-use challenge.
+   * Revocation and deletion of this device's experimental queue are atomic.
+   * A future transport must also close sockets, revoke tokens, clear push and
+   * prekeys, publish signed registry state, and handle account lifecycle.
+   */
+  async revoke(challenge: Uint8Array, deviceId: Uint8Array, signature: Uint8Array): Promise<RevocationResult> {
+    const nonce = challenge.slice();
+    const id = deviceId.slice();
+    const proof = signature.slice();
+    if (nonce.length !== DEVICE_CHALLENGE_BYTES || id.length !== DEVICE_ID_BYTES) return "challenge_invalid";
+    const transcript = deviceRevocationTranscript(this.accountKey, id, nonce);
+    if (!(await verifyIdentitySignature(this.accountKey, transcript, proof))) return "bad_proof";
+    const sql = this.storage.sql;
+    return this.storage.transactionSync(() => {
+      const now = Date.now();
+      if (!sql.exec("SELECT 1 FROM md_enrollment_challenges WHERE nonce = ? AND expires > ?", hex(nonce), now).toArray().length) {
+        return "challenge_invalid";
+      }
+      const device = hex(id);
+      if (!sql.exec("SELECT 1 FROM md_devices WHERE device_id = ? AND revoked_at IS NULL", device).toArray().length) {
+        return "not_active";
+      }
+      sql.exec("UPDATE md_devices SET revoked_at = ?, revoke_challenge = ?, revoke_signature = ? WHERE device_id = ?", now, nonce, proof, device);
+      for (const table of ["mdq_messages", "mdq_dedup"]) {
+        if (sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", table).toArray().length) {
+          sql.exec(`DELETE FROM ${table} WHERE device_id = ?`, device);
+        }
+      }
+      sql.exec("DELETE FROM md_enrollment_challenges WHERE nonce = ?", hex(nonce));
+      return "revoked";
     });
   }
 }
