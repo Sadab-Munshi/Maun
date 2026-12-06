@@ -283,6 +283,9 @@ export type ClientFrame =
   | { t: "md_devices"; id: string; of: string }
   | { t: "md_revoke"; id: string; nonce: Uint8Array; deviceId: Uint8Array; accountSig: Uint8Array }
   | { t: "md_enroll"; id: string; nonce: Uint8Array; deviceId: Uint8Array; deviceType: "phone" | "web" | "desktop" | "bot"; identityKey: Uint8Array; authKey: Uint8Array; accountSig: Uint8Array; identitySig: Uint8Array; authSig: Uint8Array }
+  | { t: "md_put_keys"; id: string; regId: number; spk: SignedKey; kpk: SignedKey }
+  | { t: "md_put_otks"; id: string; keys: OneTimeKey[] }
+  | { t: "md_get_keys"; id: string; of: string; deviceId: string }
   | { t: "put_keys"; id: string; regId: number; spk: SignedKey; kpk: SignedKey }
   | { t: "put_otks"; id: string; keys: OneTimeKey[] }
   | { t: "get_keys"; id: string; of: string }
@@ -365,6 +368,8 @@ export type ServerFrame =
   | { t: "md_challenge"; id: string; nonce: string }
   | { t: "md_enrolled"; id: string }
   | { t: "md_revoked"; id: string }
+  | { t: "md_keys_saved"; id: string }
+  | { t: "md_keys"; id: string; of: string; deviceId: string; regId: number; spk: WireSignedKey; kpk: WireSignedKey; otk: { id: number; key: string } | null }
   | { t: "saved"; id: string; otks: number }
   | {
       t: "keys";
@@ -533,12 +538,14 @@ export function parseClientFrame(raw: string | ArrayBuffer): ClientFrame | Error
           (frame.deviceType !== "phone" && frame.deviceType !== "web" && frame.deviceType !== "desktop" && frame.deviceType !== "bot")) return "bad_frame";
       return { t: "md_enroll", id: frame.id, nonce, deviceId, deviceType: frame.deviceType, identityKey, authKey, accountSig, identitySig, authSig };
     }
+    case "md_put_keys":
     case "put_keys": {
       const spk = signedKey(frame.spk, EC_KEY_BYTES);
       const kpk = signedKey(frame.kpk, KYBER_KEY_BYTES);
       if (!isRequestId(frame.id) || !isRegistrationId(frame.regId) || !spk || !kpk) return "bad_frame";
-      return { t: "put_keys", id: frame.id, regId: frame.regId, spk, kpk };
+      return { t: frame.t, id: frame.id, regId: frame.regId, spk, kpk };
     }
+    case "md_put_otks":
     case "put_otks": {
       if (!isRequestId(frame.id) || !Array.isArray(frame.keys)) return "bad_frame";
       if (frame.keys.length === 0 || frame.keys.length > MAX_ONE_TIME_KEYS_PER_FRAME) return "bad_frame";
@@ -550,8 +557,11 @@ export function parseClientFrame(raw: string | ArrayBuffer): ClientFrame | Error
         if (!isKeyId(id) || !bytes || bytes.length !== EC_KEY_BYTES) return "bad_frame";
         keys.push({ id, key: bytes });
       }
-      return { t: "put_otks", id: frame.id, keys };
+      return { t: frame.t, id: frame.id, keys };
     }
+    case "md_get_keys":
+      if (!isRequestId(frame.id) || typeof frame.of !== "string" || !isMailboxId(frame.of) || typeof frame.deviceId !== "string" || !/^[0-9a-f]{32}$/.test(frame.deviceId)) return "bad_frame";
+      return { t: "md_get_keys", id: frame.id, of: frame.of, deviceId: frame.deviceId };
     case "get_keys":
       if (!isRequestId(frame.id) || typeof frame.of !== "string" || !isMailboxId(frame.of)) return "bad_frame";
       return { t: "get_keys", id: frame.id, of: frame.of };

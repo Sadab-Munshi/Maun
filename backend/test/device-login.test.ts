@@ -1,7 +1,7 @@
 import { env, evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { deviceAuthorizationTranscript, deviceLoginTranscript, deviceRevocationTranscript } from "../src/device-authorization";
-import { CLOSE_REPLACED, fromBase64, toBase64 } from "../src/protocol";
+import { CLOSE_REPLACED, EC_KEY_BYTES, KYBER_KEY_BYTES, fromBase64, toBase64 } from "../src/protocol";
 import { connect, expectRefused, hangUp, login, makeDevice, makeIdentity, randomBytes, registered, sendMessage } from "./helpers";
 
 async function setup() {
@@ -19,7 +19,7 @@ async function setup() {
     identitySig: toBase64(await identity.sign(signed)), authSig: toBase64(await auth.sign(signed)),
   });
   expect(await primary.nextJson()).toEqual({ t: "md_enrolled", id: "e" });
-  return { user, primary, deviceId, auth };
+  return { user, primary, deviceId, auth, identity };
 }
 
 async function companion(data: Awaited<ReturnType<typeof setup>>) {
@@ -89,6 +89,48 @@ describe("companion login", () => {
     await expectRefused(unauthenticated.inbox, "not_authenticated");
     await hangUp(requester);
     await hangUp(data.primary);
+  });
+
+  it("authenticates prekey publishers and consumes per-device one-time keys once", async () => {
+    const data = await setup();
+    const device = await companion(data);
+    const sender = await registered();
+    const senderLink = await login(sender.identity, sender.device);
+    const spk = randomBytes(EC_KEY_BYTES);
+    const kpk = randomBytes(KYBER_KEY_BYTES);
+    const publish = { t: "md_put_keys", id: "pub", regId: 42,
+      spk: { id: 1, key: toBase64(spk), sig: toBase64(await data.identity.sign(spk)) },
+      kpk: { id: 2, key: toBase64(kpk), sig: toBase64(await data.identity.sign(kpk)) } };
+    data.primary.sendJson(publish);
+    expect(await data.primary.nextJson()).toEqual({ t: "failed", id: "pub", code: "device_not_allowed" });
+    device.sendJson({ ...publish, spk: { ...publish.spk, sig: toBase64(randomBytes(64)) } });
+    expect(await device.nextJson()).toEqual({ t: "failed", id: "pub", code: "device_bad_proof" });
+    device.sendJson(publish);
+    expect(await device.nextJson()).toEqual({ t: "md_keys_saved", id: "pub" });
+    const otk = toBase64(randomBytes(EC_KEY_BYTES));
+    const put = { t: "md_put_otks", id: "otk", keys: [{ id: 7, key: otk }] };
+    device.sendJson(put);
+    expect(await device.nextJson()).toEqual({ t: "md_keys_saved", id: "otk" });
+    const id = Array.from(data.deviceId, (b) => b.toString(16).padStart(2, "0")).join("");
+    const get = { t: "md_get_keys", id: "get", of: data.user.id, deviceId: id };
+    senderLink.sendJson(get);
+    expect(await senderLink.nextJson()).toMatchObject({ t: "md_keys", id: "get", of: data.user.id, deviceId: id, regId: 42, otk: { id: 7, key: otk } });
+    device.sendJson(put);
+    expect(await device.nextJson()).toEqual({ t: "md_keys_saved", id: "otk" });
+    senderLink.sendJson(get);
+    expect(await senderLink.nextJson()).toMatchObject({ t: "md_keys", id: "get", otk: null });
+    senderLink.sendJson({ ...get, deviceId: "not-an-id" });
+    expect(await senderLink.nextJson()).toEqual({ t: "error", code: "bad_frame" });
+    data.primary.sendJson({ t: "md_challenge", id: "revoke-c" });
+    const nonce = fromBase64((await data.primary.nextJson()).nonce, 32)!;
+    const revoke = deviceRevocationTranscript(data.user.identity.publicKey, data.deviceId, nonce);
+    data.primary.sendJson({ t: "md_revoke", id: "revoke", deviceId: toBase64(data.deviceId), nonce: toBase64(nonce), accountSig: toBase64(await data.user.identity.sign(revoke)) });
+    expect(await data.primary.nextJson()).toEqual({ t: "md_revoked", id: "revoke" });
+    await expectRefused(device, "bad_signature");
+    senderLink.sendJson(get);
+    expect(await senderLink.nextJson()).toEqual({ t: "failed", id: "get", code: "device_not_active" });
+    await hangUp(data.primary);
+    await hangUp(senderLink);
   });
 
   it("only replaces the same device and leaves the primary connected", async () => {

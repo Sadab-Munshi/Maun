@@ -22,6 +22,8 @@ import org.maun.messenger.crypto.Identity
 import org.maun.messenger.crypto.DeviceAuthorization
 import org.maun.messenger.crypto.DeviceCertificate
 import org.maun.messenger.crypto.SoftwareDeviceSigner
+import org.maun.messenger.crypto.SignalSessions
+import org.maun.messenger.support.FakeDb
 
 /**
  * Runs the app's real connection code against a real relay: libsignal signs
@@ -111,6 +113,17 @@ class RelayConnectionTest {
         assertEquals(device.id, before.single().device.identityId)
         assertFalse(before.single().revoked)
         assertEquals(1, DeviceDiscoveryApi(companion).list(phone.identity.id).size)
+        val store = FakeDb()
+        val sessions = SignalSessions(device, SignalSessions.newRegistrationId(), store)
+        val published = store.inTransaction { sessions.publishedKeys(1_000).first }
+        val oneTime = store.inTransaction { sessions.newOneTimeKeys(1) }
+        DevicePrekeyApi(companion).publish(published)
+        DevicePrekeyApi(companion).publishOneTime(oneTime)
+        val fetched = DevicePrekeyApi(link).fetch(before.single().device)
+        assertEquals(published.registrationId, fetched.registrationId)
+        assertEquals(oneTime.single().id, fetched.oneTimePreKey!!.id)
+        DevicePrekeyApi(companion).publishOneTime(oneTime)
+        assertEquals(null, DevicePrekeyApi(link).fetch(before.single().device).oneTimePreKey)
         val revokeChallenge = api.challenge()
         val revoke = DeviceAuthorization.revocationTranscript(phone.identity.publicKey, deviceId, revokeChallenge)
         api.revoke(deviceId, revokeChallenge, phone.identity.sign(revoke))

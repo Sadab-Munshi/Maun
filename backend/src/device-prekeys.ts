@@ -1,6 +1,6 @@
-// Experimental per-device prekey storage. Not connected to the live relay.
-// A caller must authenticate each publisher and rate-limit publishers and
-// fetchers. Fetchers must independently verify device certificates and prekeys.
+// Experimental per-device prekey storage used by the device socket operations.
+// Callers must authenticate and rate-limit publishers and fetchers. Fetchers
+// must independently verify device certificates and prekeys.
 import { verifyIdentitySignature } from "./crypto/signatures";
 import { EC_KEY_BYTES, KYBER_KEY_BYTES, SIGNATURE_BYTES, MAX_ONE_TIME_KEYS, MAX_ONE_TIME_KEYS_PER_FRAME, type KeyBundle, type OneTimeKey, type SignedKey } from "./protocol";
 
@@ -35,7 +35,7 @@ export class DevicePrekeys {
   }
 
   /** Save only keys signed by the device's enrolled Signal identity. */
-  async publish(id: string, regId: number, spk: SignedKey, kpk: SignedKey): Promise<PrekeyResult> {
+  async publish(id: string, regId: number, spk: SignedKey, kpk: SignedKey, stillAllowed: () => boolean = () => true): Promise<PrekeyResult> {
     if (!deviceId(id) || !Number.isInteger(regId) || regId < 1 || regId > 0x3fff ||
         !signed(spk, EC_KEY_BYTES) || !signed(kpk, KYBER_KEY_BYTES)) return "invalid";
     const ec = copy(spk);
@@ -46,6 +46,7 @@ export class DevicePrekeys {
     const identity = new Uint8Array(row.identity_key as ArrayBuffer);
     if (!(await verifyIdentitySignature(identity, ec.key, ec.sig)) || !(await verifyIdentitySignature(identity, kyber.key, kyber.sig))) return "bad_signature";
     return this.storage.transactionSync(() => {
+      if (!stillAllowed()) return "not_active";
       const active = sql.exec("SELECT identity_key FROM md_devices WHERE device_id = ? AND revoked_at IS NULL", id).toArray()[0];
       if (!active) return "not_active";
       const current = new Uint8Array(active.identity_key as ArrayBuffer);

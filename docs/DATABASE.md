@@ -75,9 +75,7 @@ The experimental account-socket device enrollment frames initialize `md_registry
 `md_enrollment_challenges` and `md_devices` on first use (`device-registry.ts`).
 They store public keys, signed certificates and pending challenges; pending
 challenges expire after five minutes and are cleaned up on the next challenge
-request. Account retirement clears those rows. Experimental `mdq_*` and
-`md_prekeys` / `md_otks` / `md_otk_ids` storage is not yet initialized by the
-production mailbox or connected to message delivery. See
+request. Account retirement clears those rows. Experimental `md_prekeys` / `md_otks` / `md_otk_ids` tables are initialized on device prekey publication or retrieval; keys are scoped by enrolled device and cleared on revocation or retirement. The bounded one-time-key ID history needs a production rotation/migration policy. Experimental `mdq_*` storage is not yet initialized by the production mailbox or connected to message delivery. See
 [MULTI_DEVICE_FOUNDATION.md](MULTI_DEVICE_FOUNDATION.md).
 
 | Table | Holds | Goes away |

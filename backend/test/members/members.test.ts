@@ -1124,6 +1124,15 @@ describe("device enrollment on a member relay", () => {
     expect(await connection.inbox.nextJson()).toEqual({ t: "md_ready" });
     connection.inbox.sendJson({ t: "md_devices", id: "list", of: user.id });
     expect(await connection.inbox.nextJson()).toMatchObject({ t: "md_devices", id: "list", of: user.id, devices: [{ deviceId: toBase64(deviceId), revocation: null }] });
+    const spk = randomBytes(33);
+    const kpk = randomBytes(1569);
+    connection.inbox.sendJson({ t: "md_put_keys", id: "put", regId: 1,
+      spk: { id: 1, key: toBase64(spk), sig: toBase64(await identity.sign(spk)) },
+      kpk: { id: 1, key: toBase64(kpk), sig: toBase64(await identity.sign(kpk)) } });
+    expect(await connection.inbox.nextJson()).toEqual({ t: "md_keys_saved", id: "put" });
+    const deviceHex = Array.from(deviceId, (b) => b.toString(16).padStart(2, "0")).join("");
+    inbox.sendJson({ t: "md_get_keys", id: "get", of: user.id, deviceId: deviceHex });
+    expect(await inbox.nextJson()).toMatchObject({ t: "md_keys", id: "get", of: user.id, deviceId: deviceHex, regId: 1, otk: null });
     inbox.sendJson({ t: "echo", id: "primary", body: "ok" });
     expect(await inbox.nextJson()).toMatchObject({ t: "echo", id: "primary" });
     await hangUp(connection.inbox);

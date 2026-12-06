@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { DeviceRegistry } from "./device-registry";
+import { DevicePrekeys } from "./device-prekeys";
 import { DEVICE_ID_BYTES } from "./device-authorization";
 import { verifyDeviceSignature, verifyIdentitySignature } from "./crypto/signatures";
 import {
@@ -308,6 +309,8 @@ export class Mailbox extends DurableObject<Env> {
       if (!deviceId || !registry.isActive(deviceId)) return reject(ws, "bad_signature");
       // No primary-only operation or legacy queue is available to a companion.
       if (frame.t === "md_devices") await this.deviceList(ws, state, frame.id, frame.of);
+      else if (frame.t === "md_put_keys" || frame.t === "md_put_otks") await this.publishDeviceKeys(ws, state, frame);
+      else if (frame.t === "md_get_keys") await this.getDeviceKeys(ws, state, frame);
       else if (frame.t === "echo") send(ws, { t: "echo", id: frame.id, body: frame.body, at: Date.now() });
       else send(ws, { t: "error", code: "not_authenticated" });
       return;
@@ -331,6 +334,15 @@ export class Mailbox extends DurableObject<Env> {
       case "echo":
         // Round-trip check used by the app's connection test.
         send(ws, { t: "echo", id: frame.id, body: frame.body, at: Date.now() });
+        return;
+
+      case "md_put_keys":
+      case "md_put_otks":
+        send(ws, { t: "failed", id: frame.id, code: "device_not_allowed" });
+        return;
+
+      case "md_get_keys":
+        await this.getDeviceKeys(ws, state, frame);
         return;
 
       case "md_devices":
@@ -911,6 +923,62 @@ export class Mailbox extends DurableObject<Env> {
       this.ctx.waitUntil(this.wakeIfNotTaken(seq, urgent));
     }
     return "stored";
+  }
+
+  private deviceSocketActive(ws: WebSocket, state: Extract<SocketState, { s: "companion" }>): boolean {
+    const current = getState(ws);
+    const id = fromBase64(state.d, DEVICE_ID_BYTES);
+    const sql = this.ctx.storage.sql;
+    return ws.readyState === WebSocket.OPEN && current?.s === "companion" && current.m === state.m && current.d === state.d &&
+      !!id && sql.exec("SELECT 1 FROM retired WHERE id = 1").toArray().length === 0 &&
+      new DeviceRegistry(this.ctx.storage, fromHex(state.m)).isActive(id);
+  }
+
+  private async publishDeviceKeys(ws: WebSocket, state: Extract<SocketState, { s: "companion" }>, frame: Extract<ClientFrame, { t: "md_put_keys" | "md_put_otks" }>): Promise<void> {
+    const limit = await this.env.SEND_LIMIT.limit({ key: state.m });
+    if (!this.deviceSocketActive(ws, state)) return reject(ws, "bad_signature");
+    if (!limit.success) { send(ws, { t: "failed", id: frame.id, code: "rate_limited" }); return; }
+    const device = Array.from(fromBase64(state.d, DEVICE_ID_BYTES)!, (b) => b.toString(16).padStart(2, "0")).join("");
+    const keys = new DevicePrekeys(this.ctx.storage);
+    const result = frame.t === "md_put_keys"
+      ? await keys.publish(device, frame.regId, frame.spk, frame.kpk, () => this.deviceSocketActive(ws, state))
+      : keys.publishOneTime(device, frame.keys);
+    if (!this.deviceSocketActive(ws, state)) return reject(ws, "bad_signature");
+    if (result === "saved") send(ws, { t: "md_keys_saved", id: frame.id });
+    else {
+      const code = result === "bad_signature" ? "device_bad_proof" : result === "full" ? "device_limit" : "device_not_active";
+      send(ws, { t: "failed", id: frame.id, code });
+    }
+  }
+
+  /** Called only by another authenticated mailbox or this object's authenticated socket. */
+  async takeDeviceKeys(self: string, id: string): Promise<KeyBundle | "no_account" | "gone" | "no_keys" | "device_not_active"> {
+    if (!this.account()) return "no_account";
+    this.ensureTables();
+    if (await this.givenUp(self)) return "gone";
+    const sql = this.ctx.storage.sql;
+    if (!this.account() || sql.exec("SELECT 1 FROM retired WHERE id = 1").toArray().length) return "gone";
+    if (!sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'md_devices'").toArray().length) return "device_not_active";
+    const result = new DevicePrekeys(this.ctx.storage).take(id);
+    return result === "not_active" || result === "invalid" ? "device_not_active" : result;
+  }
+
+  private async getDeviceKeys(ws: WebSocket, state: ReadyState | Extract<SocketState, { s: "companion" }>, frame: Extract<ClientFrame, { t: "md_get_keys" }>): Promise<void> {
+    const limit = await this.env.SEND_LIMIT.limit({ key: state.m });
+    if (!limit.success) { send(ws, { t: "failed", id: frame.id, code: "rate_limited" }); return; }
+    const before = getState(ws);
+    if (ws.readyState !== WebSocket.OPEN || before?.s !== state.s || before.m !== state.m) return;
+    if (state.s === "companion" && !this.deviceSocketActive(ws, state)) return reject(ws, "bad_signature");
+    let result: KeyBundle | "no_account" | "gone" | "no_keys" | "device_not_active" | "unavailable";
+    try {
+      result = frame.of === state.m ? await this.takeDeviceKeys(frame.of, frame.deviceId) : await this.peer(frame.of).takeDeviceKeys(frame.of, frame.deviceId);
+    } catch { result = "unavailable"; }
+    const current = getState(ws);
+    if (ws.readyState !== WebSocket.OPEN || current?.s !== state.s || current.m !== state.m) return;
+    if (state.s === "companion" && !this.deviceSocketActive(ws, state)) return reject(ws, "bad_signature");
+    if (typeof result === "string") send(ws, { t: "failed", id: frame.id, code: result });
+    else send(ws, { t: "md_keys", id: frame.id, of: frame.of, deviceId: frame.deviceId, regId: result.regId,
+      spk: wireKey(result.spk), kpk: wireKey(result.kpk), otk: result.otk ? { id: result.otk.id, key: toBase64(result.otk.key) } : null });
   }
 
   /** Experimental signed certificates and revocation proofs; no freshness guarantee. */
