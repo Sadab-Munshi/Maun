@@ -43,7 +43,7 @@ jobs:
       - name: Draw the screens
         run: |
           set -o pipefail
-          ./gradlew :app:testDebugUnitTest -Pmaun.screens=true 2>&1 | tee app/build/screens-gradle.log
+          ./gradlew :app:testDebugUnitTest -Pmaun.screens=true 2>&1 | tee screens-gradle.log
 
       - name: Verify screenshot matrix
         run: |
@@ -64,4 +64,4 @@ jobs:
           path: |
             android/app/build/reports
             android/app/build/test-results
-            android/app/build/screens-gradle.log
+            android/screens-gradle.log
