@@ -46,3 +46,12 @@ The experimental Android `DeviceFanoutOutbox` uses Room schema 8 to persist one 
 `DeviceFanoutCoordinator` connects experimental discovery, recipient and own-device target selection, prekey fetch, atomic per-target encryption and partial-failure retries. Each encrypted `DeviceEnvelope` includes sender, intended recipient, logical message ID and the existing Maun payload; sender devices can therefore associate a synced outgoing message with the intended conversation. A failed target holds later messages to that target for that drain pass while other targets can progress. The caller must durably save the logical message first, serialize use through a single coordinator per sender, verify received envelope identities and independently account for stale or incomplete registry data. It is not connected to ChatEngine, enrollment UI, attachments or push. The outbox allocates a monotonic order in encrypted metadata in the same transaction as encryption; draining uses that order rather than SQLite rowid. Older experimental rows with no ordering metadata fail closed and need explicit reconciliation; they are not silently reordered or dropped. Single-coordinator ownership is still required and the application is not yet integrated.
 
 `DeviceInboxProcessor` is an experimental receive building block: it validates the sender certificate record and envelope accounts, commits decryption and a caller-supplied durable save in one transaction, then ACKs. It is not wired to chat. For the single FIFO mailbox head, a bounded receipt in encrypted metadata binds the exact ciphertext, sender identity, sequence and token and is committed with ratchet and payload; a retry after a lost ACK can acknowledge that exact committed delivery without decrypting or saving again. Unrecognized duplicates remain queued. This requires exclusive mailbox consumption and a shared transactional database; it is not a complete production receive path.
+
+The experimental `DeviceChatStore` adapts decrypted text, file pointers and
+place payloads into the existing chat database within the inbox transaction.
+Sender-device copies use the destination conversation and remain pending,
+because receipt/status sync is not yet implemented; received messages do not
+claim delivery receipts. Unsupported control payloads fail closed instead of
+being ACKed and lost. This adapter is exercised against the local relay but is
+not installed in `Messenger`; file upload/download permissions, linking,
+notifications and the rest of chat semantics remain unintegrated.

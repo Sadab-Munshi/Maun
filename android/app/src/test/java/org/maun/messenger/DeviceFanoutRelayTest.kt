@@ -28,7 +28,6 @@ import org.maun.messenger.crypto.SignalSessions
 import org.maun.messenger.crypto.SoftwareDeviceSigner
 import org.maun.messenger.crypto.toHex
 import org.maun.messenger.data.AppDatabase
-import org.maun.messenger.data.MessageEntity
 import org.maun.messenger.data.RoomSignalStorage
 import org.maun.messenger.network.Backoff
 import org.maun.messenger.network.CompanionCredentials
@@ -110,8 +109,8 @@ class DeviceFanoutRelayTest {
             val fanout = DeviceFanoutCoordinator(aliceAccount.id, alice.id, outbox, { discovery.list(it) }, { prekeys.fetch(it) }, DeviceMailboxApi(alice.socket))
             val one = "ff".repeat(16)
             val two = "00".repeat(16)
-            assertEquals(3, fanout.prepare(one, bobAccount.id, "first".toByteArray()).size)
-            assertEquals(3, fanout.prepare(two, bobAccount.id, "second".toByteArray()).size)
+            assertEquals(3, fanout.prepare(one, bobAccount.id, Payload.encode(Payload.Text(one, 1, "first"))).size)
+            assertEquals(3, fanout.prepare(two, bobAccount.id, Payload.encode(Payload.Text(two, 2, "second"))).size)
             val sent = fanout.drain()
             assertEquals(6, sent.sent)
             assertTrue(sent.held.isEmpty())
@@ -131,12 +130,10 @@ class DeviceFanoutRelayTest {
                 val mailbox = DeviceMailboxApi(link)
                 val remote = DeviceDiscoveryApi(device.socket)
                 val localAccount = if (index == 0) aliceAccount.id else bobAccount.id
+                device.store.addContact(if (index == 0) bobAccount.id else aliceAccount.id)
+                val chatStore = DeviceChatStore(localAccount, device.store)
                 val processor = DeviceInboxProcessor(localAccount, device.id, device.identity, device.registration, device.store, device.store,
-                    device.store.meta(), mailbox, { remote.list(it) }, { content ->
-                        val peer = if (content.sender == localAccount) content.recipient else content.sender
-                        device.store.insertMessage(MessageEntity(peer = peer, id = content.messageId, outgoing = content.sender == localAccount,
-                            text = content.payload.toString(Charsets.UTF_8), at = 1))
-                    })
+                    device.store.meta(), mailbox, { remote.list(it) }, chatStore::save)
                 if (index == 0) assertThrows(RelayException::class.java) { runBlocking { processor.receiveOne() } }
                 assertTrue(processor.receiveOne())
                 assertTrue(processor.receiveOne())

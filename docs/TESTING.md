@@ -139,3 +139,8 @@ Older unordered experimental rows are held for manual reconciliation.
 local relay with two recipients and a sender companion, including retry after
 a failed ACK. It does not exercise linking, the production chat UI or physical
 phones. CI fails if this test is skipped.
+
+The experimental relay fanout test saves standard Maun text payloads into the
+existing chat tables via the device adapter. Adapter tests also cover file
+pointers, blocked contacts, unsupported controls and unknown outgoing peers.
+This does not exercise the app lifecycle or actual attachment transfer.
