@@ -33,6 +33,8 @@
 //
 // The relay never sees plaintext: `body` is a Signal ciphertext.
 
+import { DEVICE_ID_BYTES, DEVICE_IDENTITY_BYTES } from "./device-authorization";
+
 /**
  * Bumped whenever a frame changes in a way old clients cannot read. Wake-ups
  * (`put_push`, `drop_push`, and `push` and `queued` in `ready`) were added
@@ -276,6 +278,8 @@ export type ClientFrame =
   | { t: "register"; deviceKey: Uint8Array; identitySig: Uint8Array; deviceSig: Uint8Array; access: string | null; dev: DeviceReport | null }
   | { t: "login"; sig: Uint8Array; access: string | null; dev: DeviceReport | null }
   | { t: "echo"; id: string; body: string }
+  | { t: "md_challenge"; id: string }
+  | { t: "md_enroll"; id: string; nonce: Uint8Array; deviceId: Uint8Array; deviceType: "phone" | "web" | "desktop" | "bot"; identityKey: Uint8Array; authKey: Uint8Array; accountSig: Uint8Array; identitySig: Uint8Array; authSig: Uint8Array }
   | { t: "put_keys"; id: string; regId: number; spk: SignedKey; kpk: SignedKey }
   | { t: "put_otks"; id: string; keys: OneTimeKey[] }
   | { t: "get_keys"; id: string; of: string }
@@ -351,6 +355,8 @@ export type ServerFrame =
       files: string;
     }
   | { t: "echo"; id: string; body: string; at: number }
+  | { t: "md_challenge"; id: string; nonce: string }
+  | { t: "md_enrolled"; id: string }
   | { t: "saved"; id: string; otks: number }
   | {
       t: "keys";
@@ -382,6 +388,8 @@ export type FailureCode =
   | "rate_limited"
   | "self"
   | "unavailable"
+  /** Experimental device enrollment was refused or reached a limit. */
+  | "device_limit" | "device_bad_proof" | "device_challenge_invalid" | "device_exists" | "device_not_allowed"
   /** Nobody has that username, or the relay keeps no usernames. */
   | "no_such_user"
   /** This relay has no calls set up. */
@@ -485,6 +493,22 @@ export function parseClientFrame(raw: string | ArrayBuffer): ClientFrame | Error
     case "echo":
       if (typeof frame.id !== "string" || typeof frame.body !== "string") return "bad_frame";
       return { t: "echo", id: frame.id, body: frame.body };
+    case "md_challenge":
+      return isRequestId(frame.id) ? { t: "md_challenge", id: frame.id } : "bad_frame";
+    case "md_enroll": {
+      const nonce = fromBase64(frame.nonce, NONCE_BYTES);
+      const deviceId = fromBase64(frame.deviceId, DEVICE_ID_BYTES);
+      const identityKey = fromBase64(frame.identityKey, DEVICE_IDENTITY_BYTES);
+      const authKey = fromBase64(frame.authKey, DEVICE_KEY_BYTES);
+      const accountSig = fromBase64(frame.accountSig, SIGNATURE_BYTES);
+      const identitySig = fromBase64(frame.identitySig, SIGNATURE_BYTES);
+      const authSig = fromBase64(frame.authSig, 72);
+      if (!isRequestId(frame.id) || !nonce || nonce.length !== NONCE_BYTES || !deviceId || deviceId.length !== DEVICE_ID_BYTES ||
+          !identityKey || identityKey.length !== DEVICE_IDENTITY_BYTES || !authKey || authKey.length !== DEVICE_KEY_BYTES ||
+          !accountSig || accountSig.length !== SIGNATURE_BYTES || !identitySig || identitySig.length !== SIGNATURE_BYTES || !authSig ||
+          (frame.deviceType !== "phone" && frame.deviceType !== "web" && frame.deviceType !== "desktop" && frame.deviceType !== "bot")) return "bad_frame";
+      return { t: "md_enroll", id: frame.id, nonce, deviceId, deviceType: frame.deviceType, identityKey, authKey, accountSig, identitySig, authSig };
+    }
     case "put_keys": {
       const spk = signedKey(frame.spk, EC_KEY_BYTES);
       const kpk = signedKey(frame.kpk, KYBER_KEY_BYTES);

@@ -23,6 +23,7 @@ describe("experimental device registry storage", () => {
       const registry = new DeviceRegistry(state.storage, account.publicKey);
       const challenge = registry.issueChallenge()!;
       const candidate = await makeRecord(account, challenge);
+      expect(await registry.enroll(challenge, candidate, () => false)).toBe("not_allowed");
       expect(await registry.enroll(challenge, candidate)).toBe("registered");
       expect(await registry.enroll(challenge, candidate)).toBe("challenge_invalid");
       const rows = state.storage.sql.exec("SELECT device_id, type FROM md_devices").toArray();

@@ -2,13 +2,17 @@ import { SELF, env, runInDurableObject } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { handleAuth } from "../../src/auth";
 import { ADMIN_LOCK_MS, ADMIN_TRIES, CODES_PER_DAY, CODE_ATTEMPTS, CODE_GAP_MS, CODE_TTL_MS, MAIL_DAILY_CAP, forgetSchema } from "../../src/members";
-import { CLOSE_ACCESS_REQUIRED, CLOSE_BANNED, CLOSE_PENDING, MEMBER_CHECK_MS, isUsername } from "../../src/protocol";
+import { CLOSE_ACCESS_REQUIRED, CLOSE_BANNED, CLOSE_PENDING, MEMBER_CHECK_MS, isUsername, fromBase64, toBase64 } from "../../src/protocol";
+import { deviceAuthorizationTranscript } from "../../src/device-authorization";
 import {
   connect,
   freshIp,
   hangUp,
   keysFrame,
   loginFrame,
+  login,
+  makeDevice,
+  makeIdentity,
   makeUser,
   randomBytes,
   registerFrame,
@@ -1094,4 +1098,26 @@ describe("the sealed identity backup", () => {
     await hangUp(inbox);
   });
 
+});
+
+describe("device enrollment on a member relay", () => {
+  it("enrolls an account-authorized device on an approved member's socket", async () => {
+    const user = await member("device@example.com", "deviceuser");
+    const inbox = await login(user.identity, user.device);
+    inbox.sendJson({ t: "md_challenge", id: "challenge" });
+    const answer = await inbox.nextJson();
+    expect(answer).toMatchObject({ t: "md_challenge", id: "challenge" });
+    const nonce = fromBase64(answer.nonce, 32)!;
+    const deviceId = randomBytes(16);
+    const identity = await makeIdentity();
+    const auth = await makeDevice();
+    const transcript = deviceAuthorizationTranscript(user.identity.publicKey, deviceId, "phone", identity.publicKey, auth.spki, nonce);
+    inbox.sendJson({
+      t: "md_enroll", id: "enroll", nonce: toBase64(nonce), deviceId: toBase64(deviceId), deviceType: "phone",
+      identityKey: toBase64(identity.publicKey), authKey: toBase64(auth.spki),
+      accountSig: toBase64(await user.identity.sign(transcript)), identitySig: toBase64(await identity.sign(transcript)), authSig: toBase64(await auth.sign(transcript)),
+    });
+    expect(await inbox.nextJson()).toEqual({ t: "md_enrolled", id: "enroll" });
+    await hangUp(inbox);
+  });
 });

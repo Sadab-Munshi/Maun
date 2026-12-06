@@ -29,7 +29,7 @@ function snapshot(device: DeviceAuthorization): DeviceAuthorization {
   };
 }
 
-export type EnrollmentResult = "registered" | "bad_proof" | "challenge_invalid" | "device_exists" | "full";
+export type EnrollmentResult = "registered" | "bad_proof" | "challenge_invalid" | "device_exists" | "full" | "not_allowed";
 export type RevocationResult = "revoked" | "bad_proof" | "challenge_invalid" | "not_active";
 
 /** One instance for one authenticated account's Durable Object storage. */
@@ -83,13 +83,14 @@ export class DeviceRegistry {
    * insert the signed record. Socket authentication, prekeys, account
    * lifecycle, rate limits and discovery are NOT implemented here.
    */
-  async enroll(challenge: Uint8Array, candidate: DeviceAuthorization): Promise<EnrollmentResult> {
+  async enroll(challenge: Uint8Array, candidate: DeviceAuthorization, stillAllowed: () => boolean = () => true): Promise<EnrollmentResult> {
     const nonce = challenge.slice();
     const entry = snapshot(candidate);
     if (nonce.length !== DEVICE_CHALLENGE_BYTES) return "challenge_invalid";
     if (!(await verifyDeviceAuthorization(this.accountKey, nonce, entry))) return "bad_proof";
     const sql = this.storage.sql;
     return this.storage.transactionSync(() => {
+      if (!stillAllowed()) return "not_allowed";
       const now = Date.now();
       const pending = sql.exec("SELECT 1 FROM md_enrollment_challenges WHERE nonce = ? AND expires > ?", hex(nonce), now).toArray();
       if (pending.length !== 1) return "challenge_invalid";

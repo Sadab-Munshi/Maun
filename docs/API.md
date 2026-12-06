@@ -87,6 +87,7 @@ One socket, one mailbox, one JSON object per frame. `MAX_FRAME_BYTES` is
 | `register` | Identity key, Keystore device key, and two signatures over the registration transcript, plus an access ticket on a member-only relay. |
 | `login` | A signature over the login transcript by the device key. |
 | `echo` | Round-trip check used by the diagnostics and the tests. |
+| `md_challenge`, `md_enroll` | Experimental account-socket device enrollment: get a short-lived challenge, then submit the device's signed certificate and proofs. These frames do not enable device login or messaging. See [MULTI_DEVICE_FOUNDATION.md](MULTI_DEVICE_FOUNDATION.md). |
 | `put_keys`, `put_otks` | Publish the signed pre-key, the Kyber pre-key and a batch of one-time pre-keys. |
 | `get_keys` | Fetch another account's pre-key bundle. |
 | `send` | `{to, kind, body, urgent, quiet}` — one sealed message. `urgent` asks for an immediate wake-up, `quiet` asks for none. |
@@ -110,6 +111,7 @@ One socket, one mailbox, one JSON object per frame. `MAX_FRAME_BYTES` is
 | `verified` | The answer to `verified`. |
 | `ice` | `{servers, ttl}` — call credentials. |
 | `echo` | Round-trip answer. |
+| `md_challenge`, `md_enrolled` | Experimental enrollment challenge and success response, each with the request ID. |
 | `failed` | `{id, code}` — a specific request failed. The codes are in `FailureCode` in `protocol.ts`. |
 | `error` | `{code}` — the connection itself is in trouble. The codes are in `ErrorCode`. |
 

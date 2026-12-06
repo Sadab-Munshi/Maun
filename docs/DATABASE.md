@@ -71,6 +71,15 @@ Tables are created on first use in `ensureTables()` in `backend/src/mailbox.ts`.
 Changes are additive `ALTER TABLE` guarded by a `pragma_table_info` check — the
 `wake_retry.seen` column is the pattern to copy.
 
+The experimental account-socket device enrollment frames initialize `md_registry_account`,
+`md_enrollment_challenges` and `md_devices` on first use (`device-registry.ts`).
+They store public keys, signed certificates and pending challenges; pending
+challenges expire after five minutes and are cleaned up on the next challenge
+request. Account retirement clears those rows. Experimental `mdq_*` and
+`md_prekeys` / `md_otks` / `md_otk_ids` storage is not yet initialized by the
+production mailbox or connected to message delivery. See
+[MULTI_DEVICE_FOUNDATION.md](MULTI_DEVICE_FOUNDATION.md).
+
 | Table | Holds | Goes away |
 |---|---|---|
 | `account` | The identity key, the registration nonce, the day it registered | Never; deleting it is what "leave" does |

@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { DeviceRegistry } from "./device-registry";
 import { verifyDeviceSignature, verifyIdentitySignature } from "./crypto/signatures";
 import {
   PUSH_AUTH_BYTES,
@@ -284,6 +285,34 @@ export class Mailbox extends DurableObject<Env> {
         // Round-trip check used by the app's connection test.
         send(ws, { t: "echo", id: frame.id, body: frame.body, at: Date.now() });
         return;
+
+      case "md_challenge": {
+        if (sql.exec("SELECT 1 FROM retired WHERE id = 1").toArray().length) {
+          send(ws, { t: "failed", id: frame.id, code: "device_not_allowed" });
+          return;
+        }
+        const registry = new DeviceRegistry(this.ctx.storage, fromHex(state.m));
+        const nonce = registry.issueChallenge();
+        if (nonce) send(ws, { t: "md_challenge", id: frame.id, nonce: toBase64(nonce) });
+        else send(ws, { t: "failed", id: frame.id, code: "device_limit" });
+        return;
+      }
+
+      case "md_enroll": {
+        const registry = new DeviceRegistry(this.ctx.storage, fromHex(state.m));
+        const result = await registry.enroll(frame.nonce, {
+          deviceId: frame.deviceId, type: frame.deviceType, identityKey: frame.identityKey,
+          authKey: frame.authKey, accountSignature: frame.accountSig,
+          identitySignature: frame.identitySig, authSignature: frame.authSig,
+        }, () => ws.readyState === WebSocket.OPEN && getState(ws)?.s === "ready" &&
+          sql.exec("SELECT 1 FROM retired WHERE id = 1").toArray().length === 0);
+        if (result === "registered") send(ws, { t: "md_enrolled", id: frame.id });
+        else {
+          const codes = { bad_proof: "device_bad_proof", challenge_invalid: "device_challenge_invalid", device_exists: "device_exists", full: "device_limit", not_allowed: "device_not_allowed" } as const;
+          send(ws, { t: "failed", id: frame.id, code: codes[result] });
+        }
+        return;
+      }
 
       case "put_keys":
         // The signatures are not checked here. Whoever fetches the keys checks
@@ -848,6 +877,9 @@ export class Mailbox extends DurableObject<Env> {
     sql.exec("INSERT OR REPLACE INTO retired (id, at) VALUES (1, ?)", Date.now());
     for (const table of ["queue", "keys", "otks", "push", "push_since", "push_result", "wake_retry", "shares"]) {
       sql.exec(`DELETE FROM ${table}`);
+    }
+    for (const table of ["md_registry_account", "md_enrollment_challenges", "md_devices", "mdq_messages", "mdq_dedup", "md_prekeys", "md_otks", "md_otk_ids"]) {
+      if (sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", table).toArray().length) sql.exec(`DELETE FROM ${table}`);
     }
     this.queueSize = null;
     this.standing = null;

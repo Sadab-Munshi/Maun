@@ -19,6 +19,8 @@ import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.maun.messenger.crypto.Identity
+import org.maun.messenger.crypto.DeviceAuthorization
+import org.maun.messenger.crypto.DeviceCertificate
 import org.maun.messenger.crypto.SoftwareDeviceSigner
 
 /**
@@ -66,6 +68,30 @@ class RelayConnectionTest {
     @After
     fun stopEverything() {
         scope.cancel()
+    }
+
+    @Test
+    fun `an account can enroll a signed device through the real relay`() = runBlocking {
+        val phone = Phone()
+        val link = phone.connection()
+        link.start()
+        assertEquals(RelayState.Online, link.settle())
+        val api = DeviceEnrollmentApi(link)
+        val challenge = api.challenge()
+        val device = Identity.generate()
+        val auth = SoftwareDeviceSigner().apply { create(challenge) }
+        val deviceId = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }
+        val authKey = auth.publicKeySpki()
+        val transcript = DeviceAuthorization.transcript(
+            phone.identity.publicKey, deviceId, DeviceAuthorization.Type.PHONE, device.publicKey, authKey, challenge,
+        )
+        val certificate = DeviceCertificate(
+            deviceId, DeviceAuthorization.Type.PHONE, device.publicKey, authKey, challenge,
+            phone.identity.sign(transcript), device.sign(transcript), auth.sign(transcript),
+        )
+        api.enroll(phone.identity.id, certificate)
+        assertThrows(RelayException::class.java) { runBlocking { api.enroll(phone.identity.id, certificate) } }
+        link.stop()
     }
 
     @Test
