@@ -41,7 +41,9 @@ jobs:
         run: python3 ../tools/check_quiet_signal_contrast.py
 
       - name: Draw the screens
-        run: ./gradlew :app:testDebugUnitTest -Pmaun.screens=true
+        run: |
+          set -o pipefail
+          ./gradlew :app:testDebugUnitTest -Pmaun.screens=true 2>&1 | tee app/build/screens-gradle.log
 
       - name: Verify screenshot matrix
         run: |
@@ -60,5 +62,6 @@ jobs:
         with:
           name: screens-reports
           path: |
-            android/app/build/reports
-            android/app/build/test-results
+          android/app/build/reports
+          android/app/build/test-results
+          android/app/build/screens-gradle.log
