@@ -125,12 +125,6 @@ jobs:
           path: android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
-      - name: Print generated schema for review
-        run: |
-          base64 -w0 app/schemas/org.maun.messenger.data.AppDatabase/8.json | fold -w 4000 | while IFS= read -r chunk || [ -n "$chunk" ]; do
-            echo "::notice title=Generated schema::$chunk"
-          done
-
       - name: Check that the database schema is committed
         # Room writes the schema of the current database version while
         # compiling. Upgrades are generated from these files, so a version
