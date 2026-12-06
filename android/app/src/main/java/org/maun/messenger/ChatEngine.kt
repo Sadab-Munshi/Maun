@@ -40,6 +40,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import org.maun.messenger.data.ContactEntity
 import org.maun.messenger.network.Usernames
 import org.maun.messenger.data.ChatDao
+import org.maun.messenger.data.DeviceOutboxDao
 import org.maun.messenger.data.MessageEntity
 import org.maun.messenger.data.MessageKind
 import org.maun.messenger.data.MessageStatus
@@ -74,6 +75,7 @@ class ChatEngine(
     private val now: () -> Long = System::currentTimeMillis,
     private val retryMillis: Long = 30_000,
     private val push: PushState? = null,
+    private val deviceOutbox: DeviceOutboxDao? = null,
 ) {
     /** The connection to use. Set once, before the connection is started. */
     @Volatile
@@ -890,6 +892,7 @@ class ChatEngine(
         withContext(io) {
             tx.inTransaction {
                 dao.deleteAllOutbox()
+                deviceOutbox?.clear()
                 dao.deleteAllReactions()
                 dao.deleteAllMessages()
             }

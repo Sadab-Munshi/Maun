@@ -3,6 +3,12 @@ package org.maun.messenger
 import android.app.Application
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -23,6 +29,10 @@ import org.maun.messenger.crypto.SoftwareDeviceSigner
 import org.maun.messenger.data.AppDatabase
 import org.maun.messenger.data.RoomSignalStorage
 import org.maun.messenger.support.FakeDb
+import org.maun.messenger.network.DeviceMailboxApi
+import org.maun.messenger.network.Ready
+import org.maun.messenger.network.RelayException
+import org.maun.messenger.network.RelayLink
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
@@ -86,6 +96,43 @@ class DeviceFanoutOutboxTest {
         assertTrue(outbox.markSent(rows[1]))
         assertEquals(2, outbox.deleteCompleted(message))
         assertTrue(outbox.pending().isEmpty())
+    }
+
+    @Test
+    fun `lost send response keeps the same ciphertext pending for retry`() = runBlocking {
+        val destination = Destination(Identity.generate(), 1)
+        val row = outbox.prepare("03".repeat(16), "retry".toByteArray(), listOf(DeviceFanoutOutbox.Target(destination.authorized, destination.keys))).single()
+        val frames = mutableListOf<String>()
+        val link = object : RelayLink {
+            override val ready: Ready? = null
+            override suspend fun request(frame: JSONObject, timeoutMillis: Long): JSONObject {
+                frames.add(frame.getString("body"))
+                if (frames.size == 1) throw RelayException("response lost")
+                return JSONObject().put("t", "md_stored")
+            }
+            override fun send(frame: JSONObject) = false
+        }
+        val mailbox = DeviceMailboxApi(link)
+        assertThrows(RelayException::class.java) { runBlocking { outbox.deliver(row, destination.authorized, mailbox) } }
+        assertEquals(1, outbox.pending().size)
+        assertTrue(outbox.deliver(outbox.pending().single(), destination.authorized, mailbox))
+        assertEquals(frames[0], frames[1])
+        assertTrue(outbox.pending().isEmpty())
+    }
+
+    @Test
+    fun `wiping messages also clears experimental queued ciphertext`() = runBlocking {
+        val destination = Destination(Identity.generate(), 1)
+        outbox.prepare("04".repeat(16), byteArrayOf(1), listOf(DeviceFanoutOutbox.Target(destination.authorized, destination.keys)))
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val chat = ChatEngine(sender.id, SignalSessions(sender, SignalSessions.newRegistrationId(), RoomSignalStorage(database.signal())),
+                database.chat(), database, scope, deviceOutbox = database.deviceOutbox())
+            chat.wipeMessages()
+            assertTrue(outbox.pending().isEmpty())
+        } finally {
+            scope.cancel()
+        }
     }
 
     @Test
