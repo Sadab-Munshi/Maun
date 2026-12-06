@@ -133,6 +133,62 @@ describe("companion login", () => {
     await hangUp(senderLink);
   });
 
+  it("routes ciphertext to one device, persists retries and scopes acknowledgements", async () => {
+    const alice = await setup();
+    const bob = await setup();
+    const a = await companion(alice);
+    let b = await companion(bob);
+    const hex = (value: Uint8Array) => Array.from(value, (v) => v.toString(16).padStart(2, "0")).join("");
+    const frame = { t: "md_send", id: "send", to: bob.user.id, deviceId: hex(bob.deviceId), messageId: hex(randomBytes(16)), kind: 3, body: toBase64(randomBytes(50)) };
+    alice.primary.sendJson(frame);
+    expect(await alice.primary.nextJson()).toEqual({ t: "failed", id: "send", code: "device_not_allowed" });
+    a.sendJson(frame);
+    expect(await a.nextJson()).toEqual({ t: "md_stored", id: "send" });
+    a.sendJson(frame);
+    expect(await a.nextJson()).toEqual({ t: "md_stored", id: "send" });
+    a.sendJson({ ...frame, body: toBase64(randomBytes(50)) });
+    expect(await a.nextJson()).toEqual({ t: "failed", id: "send", code: "device_conflict" });
+    a.sendJson({ t: "md_poll", id: "own" });
+    expect(await a.nextJson()).toEqual({ t: "md_delivery", id: "own", message: null });
+    b.sendJson({ t: "md_poll", id: "poll" });
+    const response = await b.nextJson();
+    const message = response.message as { seq: number; token: string; from: string; senderDevice: string; body: string };
+    expect(message).toMatchObject({ from: alice.user.id, senderDevice: hex(alice.deviceId), body: frame.body });
+    a.sendJson({ t: "md_ack", id: "wrong-device", seq: message.seq, token: message.token });
+    expect(await a.nextJson()).toEqual({ t: "failed", id: "wrong-device", code: "device_bad_ack" });
+    b.sendJson({ t: "md_ack", id: "wrong-token", seq: message.seq, token: "0".repeat(32) });
+    expect(await b.nextJson()).toEqual({ t: "failed", id: "wrong-token", code: "device_bad_ack" });
+    await hangUp(b);
+    b = await companion(bob);
+    b.sendJson({ t: "md_poll", id: "again" });
+    expect(await b.nextJson()).toMatchObject({ t: "md_delivery", id: "again", message });
+    b.sendJson({ t: "md_ack", id: "ack", seq: message.seq, token: message.token });
+    expect(await b.nextJson()).toEqual({ t: "md_acked", id: "ack" });
+    a.sendJson(frame);
+    expect(await a.nextJson()).toEqual({ t: "md_stored", id: "send" });
+    b.sendJson({ t: "md_poll", id: "empty" });
+    expect(await b.nextJson()).toEqual({ t: "md_delivery", id: "empty", message: null });
+    await hangUp(a); await hangUp(b); await hangUp(alice.primary); await hangUp(bob.primary);
+  });
+
+  it("schedules and clears device ciphertext and retry tombstones on expiry", async () => {
+    const data = await setup();
+    const socket = await companion(data);
+    const id = Array.from(data.deviceId, (b) => b.toString(16).padStart(2, "0")).join("");
+    socket.sendJson({ t: "md_send", id: "send", to: data.user.id, deviceId: id, messageId: "c".repeat(32), kind: 2, body: toBase64(randomBytes(8)) });
+    expect(await socket.nextJson()).toEqual({ t: "md_stored", id: "send" });
+    const stub = env.MAILBOX.get(env.MAILBOX.idFromName(data.user.id));
+    await runInDurableObject(stub, async (obj, state) => {
+      expect(await state.storage.getAlarm()).not.toBeNull();
+      state.storage.sql.exec("UPDATE mdq_messages SET expires = ?", Date.now() - 1);
+      state.storage.sql.exec("UPDATE mdq_dedup SET expires = ?", Date.now() - 1);
+      await obj.alarm();
+      expect(Number(state.storage.sql.exec("SELECT COUNT(*) AS n FROM mdq_messages").one().n)).toBe(0);
+      expect(Number(state.storage.sql.exec("SELECT COUNT(*) AS n FROM mdq_dedup").one().n)).toBe(0);
+    });
+    await hangUp(socket); await hangUp(data.primary);
+  });
+
   it("only replaces the same device and leaves the primary connected", async () => {
     const data = await setup();
     const first = await companion(data);

@@ -1,6 +1,6 @@
-// Experimental storage primitive, not connected to the live mailbox or wire.
-// The caller MUST authenticate the sender, authenticate each receiving device,
-// check device enrollment/revocation, enforce rate limits and arrange expiry.
+// Experimental per-device ciphertext storage. The mailbox authenticates the
+// sender and receiver, enforces rate limits, and schedules expiry. Callers
+// must still verify sender device authorization before accepting plaintext.
 import { DELIVERY_WINDOW, KIND_MESSAGE, KIND_PREKEY_MESSAGE, MAX_BODY_BYTES, QUEUE_CAP, QUEUE_CAP_PER_SENDER, QUEUE_TTL_MS } from "./protocol";
 
 /** Experimental bound on retry tombstones, including already acknowledged messages. */

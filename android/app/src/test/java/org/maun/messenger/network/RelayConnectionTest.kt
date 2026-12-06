@@ -124,6 +124,15 @@ class RelayConnectionTest {
         assertEquals(oneTime.single().id, fetched.oneTimePreKey!!.id)
         DevicePrekeyApi(companion).publishOneTime(oneTime)
         assertEquals(null, DevicePrekeyApi(link).fetch(before.single().device).oneTimePreKey)
+        val mailbox = DeviceMailboxApi(companion)
+        val ciphertext = ByteArray(24) { it.toByte() }
+        mailbox.send(phone.identity.id, before.single().device.deviceId, "ab".repeat(16), 3, ciphertext)
+        val delivery = mailbox.poll()!!
+        assertEquals(phone.identity.id, delivery.senderAccount)
+        assertEquals(before.single().device.deviceId, delivery.senderDevice)
+        assertArrayEquals(ciphertext, delivery.body)
+        mailbox.acknowledge(delivery)
+        assertEquals(null, mailbox.poll())
         val revokeChallenge = api.challenge()
         val revoke = DeviceAuthorization.revocationTranscript(phone.identity.publicKey, deviceId, revokeChallenge)
         api.revoke(deviceId, revokeChallenge, phone.identity.sign(revoke))

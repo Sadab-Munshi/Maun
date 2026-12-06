@@ -1133,6 +1133,13 @@ describe("device enrollment on a member relay", () => {
     const deviceHex = Array.from(deviceId, (b) => b.toString(16).padStart(2, "0")).join("");
     inbox.sendJson({ t: "md_get_keys", id: "get", of: user.id, deviceId: deviceHex });
     expect(await inbox.nextJson()).toMatchObject({ t: "md_keys", id: "get", of: user.id, deviceId: deviceHex, regId: 1, otk: null });
+    connection.inbox.sendJson({ t: "md_send", id: "send", to: user.id, deviceId: deviceHex, messageId: "a".repeat(32), kind: 3, body: toBase64(randomBytes(30)) });
+    expect(await connection.inbox.nextJson()).toEqual({ t: "md_stored", id: "send" });
+    connection.inbox.sendJson({ t: "md_poll", id: "poll" });
+    const delivery = await connection.inbox.nextJson();
+    const message = delivery.message as { seq: number; token: string };
+    connection.inbox.sendJson({ t: "md_ack", id: "ack", seq: message.seq, token: message.token });
+    expect(await connection.inbox.nextJson()).toEqual({ t: "md_acked", id: "ack" });
     inbox.sendJson({ t: "echo", id: "primary", body: "ok" });
     expect(await inbox.nextJson()).toMatchObject({ t: "echo", id: "primary" });
     await hangUp(connection.inbox);

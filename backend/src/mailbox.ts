@@ -1,6 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { DeviceRegistry } from "./device-registry";
 import { DevicePrekeys } from "./device-prekeys";
+import { DeviceQueue, type EnqueueResult } from "./device-queue";
 import { DEVICE_ID_BYTES } from "./device-authorization";
 import { verifyDeviceSignature, verifyIdentitySignature } from "./crypto/signatures";
 import {
@@ -311,6 +312,8 @@ export class Mailbox extends DurableObject<Env> {
       if (frame.t === "md_devices") await this.deviceList(ws, state, frame.id, frame.of);
       else if (frame.t === "md_put_keys" || frame.t === "md_put_otks") await this.publishDeviceKeys(ws, state, frame);
       else if (frame.t === "md_get_keys") await this.getDeviceKeys(ws, state, frame);
+      else if (frame.t === "md_send") await this.sendDeviceMessage(ws, state, frame);
+      else if (frame.t === "md_poll" || frame.t === "md_ack") await this.receiveDeviceMessage(ws, state, frame);
       else if (frame.t === "echo") send(ws, { t: "echo", id: frame.id, body: frame.body, at: Date.now() });
       else send(ws, { t: "error", code: "not_authenticated" });
       return;
@@ -334,6 +337,12 @@ export class Mailbox extends DurableObject<Env> {
       case "echo":
         // Round-trip check used by the app's connection test.
         send(ws, { t: "echo", id: frame.id, body: frame.body, at: Date.now() });
+        return;
+
+      case "md_send":
+      case "md_poll":
+      case "md_ack":
+        send(ws, { t: "failed", id: frame.id, code: "device_not_allowed" });
         return;
 
       case "md_put_keys":
@@ -925,6 +934,60 @@ export class Mailbox extends DurableObject<Env> {
     return "stored";
   }
 
+  /** The recipient mailbox receives ciphertext only, from an authenticated relay caller. */
+  async storeDeviceMessage(self: string, target: string, sender: string, senderDevice: string, messageId: string, kind: number, body: Uint8Array): Promise<EnqueueResult | "no_account" | "gone"> {
+    if (!this.account()) return "no_account";
+    this.ensureTables();
+    if (await this.givenUp(self)) return "gone";
+    const sql = this.ctx.storage.sql;
+    if (!this.account() || sql.exec("SELECT 1 FROM retired WHERE id = 1").toArray().length) return "gone";
+    if (!sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'md_devices'").toArray().length) return "not_active";
+    // Schedule before storing so an interruption cannot leave a new row without an expiry alarm.
+    await this.armAlarm(Date.now() + QUEUE_TTL_MS);
+    if (!this.account() || sql.exec("SELECT 1 FROM retired WHERE id = 1").toArray().length) return "gone";
+    return new DeviceQueue(this.ctx.storage).enqueue(target, sender, senderDevice, messageId, kind, body);
+  }
+
+  private deviceHex(state: Extract<SocketState, { s: "companion" }>): string {
+    return Array.from(fromBase64(state.d, DEVICE_ID_BYTES)!, (b) => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  private async sendDeviceMessage(ws: WebSocket, state: Extract<SocketState, { s: "companion" }>, frame: Extract<ClientFrame, { t: "md_send" }>): Promise<void> {
+    const limit = await this.env.SEND_LIMIT.limit({ key: state.m });
+    if (!this.deviceSocketActive(ws, state)) return reject(ws, "bad_signature");
+    if (!limit.success) { send(ws, { t: "failed", id: frame.id, code: "rate_limited" }); return; }
+    let result: EnqueueResult | "no_account" | "gone" | "unavailable";
+    try {
+      const args = [frame.to, frame.deviceId, state.m, this.deviceHex(state), frame.messageId, frame.kind, frame.body] as const;
+      result = frame.to === state.m ? await this.storeDeviceMessage(...args) : await this.peer(frame.to).storeDeviceMessage(...args);
+    } catch { result = "unavailable"; }
+    if (!this.deviceSocketActive(ws, state)) return reject(ws, "bad_signature");
+    if (result === "stored" || result === "duplicate") send(ws, { t: "md_stored", id: frame.id });
+    else {
+      const code = result === "conflict" ? "device_conflict" : result === "full" ? "mailbox_full" :
+        result === "invalid" || result === "not_active" ? "device_not_active" : result;
+      send(ws, { t: "failed", id: frame.id, code });
+    }
+  }
+
+  private async receiveDeviceMessage(ws: WebSocket, state: Extract<SocketState, { s: "companion" }>, frame: Extract<ClientFrame, { t: "md_poll" | "md_ack" }>): Promise<void> {
+    const limit = await this.env.SEND_LIMIT.limit({ key: state.m });
+    if (!this.deviceSocketActive(ws, state)) return reject(ws, "bad_signature");
+    if (!limit.success) { send(ws, { t: "failed", id: frame.id, code: "rate_limited" }); return; }
+    const queue = new DeviceQueue(this.ctx.storage);
+    const device = this.deviceHex(state);
+    if (frame.t === "md_ack") {
+      if (queue.acknowledge(device, frame.seq, frame.token)) send(ws, { t: "md_acked", id: frame.id });
+      else send(ws, { t: "failed", id: frame.id, code: "device_bad_ack" });
+      return;
+    }
+    const message = queue.pending(device, 0)[0];
+    send(ws, { t: "md_delivery", id: frame.id, message: message ? {
+      seq: message.seq, from: message.sender, senderDevice: message.senderDevice, kind: message.kind,
+      body: toBase64(message.body), token: message.token, at: message.at,
+    } : null });
+  }
+
   private deviceSocketActive(ws: WebSocket, state: Extract<SocketState, { s: "companion" }>): boolean {
     const current = getState(ws);
     const id = fromBase64(state.d, DEVICE_ID_BYTES);
@@ -1339,6 +1402,12 @@ export class Mailbox extends DurableObject<Env> {
       this.expiryArmed = true;
     }
     // A share that has run out loses its point now, not when somebody looks.
+    if (sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'mdq_messages'").toArray().length) {
+      const queue = new DeviceQueue(this.ctx.storage);
+      queue.expire();
+      const deviceExpiry = sql.exec("SELECT MIN(expires) AS at FROM (SELECT expires FROM mdq_messages UNION ALL SELECT expires FROM mdq_dedup)").one().at;
+      if (typeof deviceExpiry === "number") next = next === null ? deviceExpiry : Math.min(next, deviceExpiry);
+    }
     const share = this.forgetShares(now);
     if (share !== null) next = next === null ? share : Math.min(next, share);
     if (next !== null) await this.armAlarm(next);

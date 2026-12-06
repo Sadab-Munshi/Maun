@@ -286,6 +286,9 @@ export type ClientFrame =
   | { t: "md_put_keys"; id: string; regId: number; spk: SignedKey; kpk: SignedKey }
   | { t: "md_put_otks"; id: string; keys: OneTimeKey[] }
   | { t: "md_get_keys"; id: string; of: string; deviceId: string }
+  | { t: "md_send"; id: string; to: string; deviceId: string; messageId: string; kind: number; body: Uint8Array }
+  | { t: "md_poll"; id: string }
+  | { t: "md_ack"; id: string; seq: number; token: string }
   | { t: "put_keys"; id: string; regId: number; spk: SignedKey; kpk: SignedKey }
   | { t: "put_otks"; id: string; keys: OneTimeKey[] }
   | { t: "get_keys"; id: string; of: string }
@@ -368,6 +371,9 @@ export type ServerFrame =
   | { t: "md_challenge"; id: string; nonce: string }
   | { t: "md_enrolled"; id: string }
   | { t: "md_revoked"; id: string }
+  | { t: "md_stored"; id: string }
+  | { t: "md_delivery"; id: string; message: { seq: number; from: string; senderDevice: string; kind: number; body: string; token: string; at: number } | null }
+  | { t: "md_acked"; id: string }
   | { t: "md_keys_saved"; id: string }
   | { t: "md_keys"; id: string; of: string; deviceId: string; regId: number; spk: WireSignedKey; kpk: WireSignedKey; otk: { id: number; key: string } | null }
   | { t: "saved"; id: string; otks: number }
@@ -402,7 +408,7 @@ export type FailureCode =
   | "self"
   | "unavailable"
   /** Experimental device enrollment was refused or reached a limit. */
-  | "device_limit" | "device_bad_proof" | "device_challenge_invalid" | "device_exists" | "device_not_allowed" | "device_not_active"
+  | "device_conflict" | "device_bad_ack" | "device_limit" | "device_bad_proof" | "device_challenge_invalid" | "device_exists" | "device_not_allowed" | "device_not_active"
   /** Nobody has that username, or the relay keeps no usernames. */
   | "no_such_user"
   /** This relay has no calls set up. */
@@ -559,6 +565,20 @@ export function parseClientFrame(raw: string | ArrayBuffer): ClientFrame | Error
       }
       return { t: frame.t, id: frame.id, keys };
     }
+    case "md_send": {
+      const body = fromBase64(frame.body, MAX_BODY_BYTES);
+      if (!isRequestId(frame.id) || typeof frame.to !== "string" || !isMailboxId(frame.to) ||
+          typeof frame.deviceId !== "string" || !/^[0-9a-f]{32}$/.test(frame.deviceId) ||
+          typeof frame.messageId !== "string" || !/^[0-9a-f]{32}$/.test(frame.messageId) ||
+          (frame.kind !== KIND_MESSAGE && frame.kind !== KIND_PREKEY_MESSAGE) || !body || body.length === 0) return "bad_frame";
+      return { t: "md_send", id: frame.id, to: frame.to, deviceId: frame.deviceId, messageId: frame.messageId, kind: frame.kind, body };
+    }
+    case "md_poll":
+      return isRequestId(frame.id) ? { t: "md_poll", id: frame.id } : "bad_frame";
+    case "md_ack":
+      if (!isRequestId(frame.id) || typeof frame.seq !== "number" || !Number.isSafeInteger(frame.seq) || frame.seq <= 0 ||
+          typeof frame.token !== "string" || !/^[0-9a-f]{32}$/.test(frame.token)) return "bad_frame";
+      return { t: "md_ack", id: frame.id, seq: frame.seq, token: frame.token };
     case "md_get_keys":
       if (!isRequestId(frame.id) || typeof frame.of !== "string" || !isMailboxId(frame.of) || typeof frame.deviceId !== "string" || !/^[0-9a-f]{32}$/.test(frame.deviceId)) return "bad_frame";
       return { t: "md_get_keys", id: frame.id, of: frame.of, deviceId: frame.deviceId };
