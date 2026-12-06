@@ -3,6 +3,8 @@
 // not a complete enrollment protocol: callers must authenticate the account,
 // verify proof of possession, and enforce a fresh, single-use challenge.
 
+import { verifyDeviceSignature, verifyIdentitySignature } from "./crypto/signatures";
+
 const LABEL = new TextEncoder().encode("maun:device-authorize:v1\n");
 export const ACCOUNT_KEY_BYTES = 32;
 export const DEVICE_ID_BYTES = 16;
@@ -35,4 +37,45 @@ export function deviceAuthorizationTranscript(
     offset += part.length;
   }
   return out;
+}
+
+export type DeviceAuthorization = {
+  deviceId: Uint8Array;
+  type: DeviceType;
+  identityKey: Uint8Array;
+  authKey: Uint8Array;
+  accountSignature: Uint8Array;
+  identitySignature: Uint8Array;
+  authSignature: Uint8Array;
+};
+
+/**
+ * Verify the account's authorization and both device proofs of possession.
+ * The expected account and challenge must come from authenticated server state,
+ * never from the request. A true result is NOT authorization to register by
+ * itself: the caller must enforce a short-lived single-use challenge atomically
+ * with the write, validate registry policy, and use immutable request data.
+ * Not connected to the existing wire protocol.
+ */
+export async function verifyDeviceAuthorization(
+  accountKey: Uint8Array,
+  challenge: Uint8Array,
+  candidate: DeviceAuthorization,
+): Promise<boolean> {
+  // Copy before the first await so all checks operate on the same bytes.
+  const account = accountKey.slice();
+  const identity = candidate.identityKey.slice();
+  const auth = candidate.authKey.slice();
+  const accountSignature = candidate.accountSignature.slice();
+  const identitySignature = candidate.identitySignature.slice();
+  const authSignature = candidate.authSignature.slice();
+  let transcript: Uint8Array;
+  try {
+    transcript = deviceAuthorizationTranscript(account, candidate.deviceId.slice(), candidate.type, identity, auth, challenge.slice());
+  } catch {
+    return false;
+  }
+  if (!(await verifyIdentitySignature(account, transcript, accountSignature))) return false;
+  if (!(await verifyIdentitySignature(identity, transcript, identitySignature))) return false;
+  return verifyDeviceSignature(auth, transcript, authSignature);
 }
