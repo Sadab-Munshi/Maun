@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { handleAuth } from "../../src/auth";
 import { ADMIN_LOCK_MS, ADMIN_TRIES, CODES_PER_DAY, CODE_ATTEMPTS, CODE_GAP_MS, CODE_TTL_MS, MAIL_DAILY_CAP, forgetSchema } from "../../src/members";
 import { CLOSE_ACCESS_REQUIRED, CLOSE_BANNED, CLOSE_PENDING, MEMBER_CHECK_MS, isUsername, fromBase64, toBase64 } from "../../src/protocol";
-import { deviceAuthorizationTranscript } from "../../src/device-authorization";
+import { deviceAuthorizationTranscript, deviceLoginTranscript } from "../../src/device-authorization";
 import {
   connect,
   freshIp,
@@ -1118,6 +1118,13 @@ describe("device enrollment on a member relay", () => {
       accountSig: toBase64(await user.identity.sign(transcript)), identitySig: toBase64(await identity.sign(transcript)), authSig: toBase64(await auth.sign(transcript)),
     });
     expect(await inbox.nextJson()).toEqual({ t: "md_enrolled", id: "enroll" });
+    const connection = await connect(user.id);
+    const loginProof = deviceLoginTranscript(user.identity.publicKey, deviceId, connection.nonce);
+    connection.inbox.sendJson({ t: "md_login", deviceId: toBase64(deviceId), sig: toBase64(await auth.sign(loginProof)) });
+    expect(await connection.inbox.nextJson()).toEqual({ t: "md_ready" });
+    inbox.sendJson({ t: "echo", id: "primary", body: "ok" });
+    expect(await inbox.nextJson()).toMatchObject({ t: "echo", id: "primary" });
+    await hangUp(connection.inbox);
     await hangUp(inbox);
   });
 });

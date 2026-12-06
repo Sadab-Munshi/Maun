@@ -91,6 +91,21 @@ class RelayConnectionTest {
         )
         api.enroll(phone.identity.id, certificate)
         assertThrows(RelayException::class.java) { runBlocking { api.enroll(phone.identity.id, certificate) } }
+        val companion = RelayConnection(
+            relayUrl = relayUrl,
+            identity = device,
+            device = auth,
+            scope = scope,
+            isRegistered = { true },
+            onLoggedIn = {},
+            backoff = Backoff(baseMillis = 50, maxMillis = 200),
+            companion = CompanionCredentials(phone.identity.id, deviceId),
+        )
+        companion.start()
+        assertEquals(RelayState.Online, companion.settle())
+        assertTrue(companion.echo() >= 0)
+        assertTrue(link.echo() >= 0)
+        companion.stop()
         link.stop()
     }
 

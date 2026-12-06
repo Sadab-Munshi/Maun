@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { DeviceRegistry } from "./device-registry";
+import { DEVICE_ID_BYTES } from "./device-authorization";
 import { verifyDeviceSignature, verifyIdentitySignature } from "./crypto/signatures";
 import {
   PUSH_AUTH_BYTES,
@@ -98,7 +99,9 @@ type SocketState =
    * many of those messages are still waiting for their `ack`, and `t` when the
    * login happened.
    */
-  | { s: "ready"; m: string; c: number; o: number; t: number };
+  | { s: "ready"; m: string; c: number; o: number; t: number }
+  /** An enrolled companion; never receives the legacy account queue. */
+  | { s: "companion"; m: string; d: string };
 
 type ReadyState = Extract<SocketState, { s: "ready" }>;
 
@@ -189,13 +192,42 @@ export class Mailbox extends DurableObject<Env> {
     const frame = parseClientFrame(raw);
     if (typeof frame === "string") {
       // Someone who has not logged in gets one try, not a conversation.
-      if (state.s === "ready") send(ws, { t: "error", code: frame });
+      if (state.s === "ready" || state.s === "companion") send(ws, { t: "error", code: frame });
       else reject(ws, frame);
       return;
     }
 
+    if (frame.t === "md_login") {
+      if (state.s === "ready" || state.s === "companion") {
+        send(ws, { t: "error", code: "already_authenticated" });
+        return;
+      }
+      if (state.s !== "pending") return;
+      setState(ws, { s: "checking", m: state.m });
+      const nonce = fromBase64(state.n, NONCE_BYTES);
+      const sql = this.ctx.storage.sql;
+      if (!nonce || !this.account() || !sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'md_devices'").toArray().length ||
+          sql.exec("SELECT 1 FROM retired WHERE id = 1").toArray().length) {
+        return reject(ws, "bad_signature");
+      }
+      const registry = new DeviceRegistry(this.ctx.storage, fromHex(state.m));
+      if (!(await registry.authenticate(frame.deviceId, nonce, frame.sig))) return reject(ws, "bad_signature");
+      const admission = await this.admit(state.m, null, null);
+      if (admission.refused) return reject(ws, admission.refused);
+      if (ws.readyState !== WebSocket.OPEN || getState(ws)?.s !== "checking" || !registry.isActive(frame.deviceId) ||
+          sql.exec("SELECT 1 FROM retired WHERE id = 1").toArray().length) return reject(ws, "bad_signature");
+      const encoded = toBase64(frame.deviceId);
+      for (const other of this.ctx.getWebSockets()) {
+        const previous = getState(other);
+        if (other !== ws && previous?.s === "companion" && previous.d === encoded) closeQuietly(other, CLOSE_REPLACED, "replaced");
+      }
+      setState(ws, { s: "companion", m: state.m, d: encoded });
+      send(ws, { t: "md_ready" });
+      return;
+    }
+
     if (frame.t === "register" || frame.t === "login") {
-      if (state.s === "ready") {
+      if (state.s === "ready" || state.s === "companion") {
         send(ws, { t: "error", code: "already_authenticated" });
         return;
       }
@@ -226,10 +258,10 @@ export class Mailbox extends DurableObject<Env> {
         : await this.login(identity, nonce, frame.sig, admit);
       if (failure) return reject(ws, failure);
 
-      // One live connection per account: the newest login wins. Sockets that
-      // never logged in are dropped too; they cannot belong to this phone.
+      // Replace only the previous primary connection. Companion connections
+      // and in-progress handshakes belong to independent devices.
       for (const other of this.ctx.getWebSockets()) {
-        if (other !== ws) closeQuietly(other, CLOSE_REPLACED, "replaced");
+        if (other !== ws && getState(other)?.s === "ready") closeQuietly(other, CLOSE_REPLACED, "replaced");
       }
       this.ensureTables();
       const sql = this.ctx.storage.sql;
@@ -265,6 +297,19 @@ export class Mailbox extends DurableObject<Env> {
       return;
     }
 
+    if (state.s === "companion") {
+      if (await this.banned(state.m)) return;
+      const sql = this.ctx.storage.sql;
+      if (ws.readyState !== WebSocket.OPEN || sql.exec("SELECT 1 FROM retired WHERE id = 1").toArray().length ||
+          !sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'md_devices'").toArray().length) return reject(ws, "bad_signature");
+      const deviceId = fromBase64(state.d, DEVICE_ID_BYTES);
+      const registry = new DeviceRegistry(this.ctx.storage, fromHex(state.m));
+      if (!deviceId || !registry.isActive(deviceId)) return reject(ws, "bad_signature");
+      // No primary-only operation or legacy queue is available to a companion.
+      if (frame.t === "echo") send(ws, { t: "echo", id: frame.id, body: frame.body, at: Date.now() });
+      else send(ws, { t: "error", code: "not_authenticated" });
+      return;
+    }
     if (state.s !== "ready") return reject(ws, "not_authenticated");
     await this.handle(ws, state, frame);
   }
@@ -273,7 +318,7 @@ export class Mailbox extends DurableObject<Env> {
   private async handle(
     ws: WebSocket,
     state: ReadyState,
-    frame: Exclude<ClientFrame, { t: "register" | "login" }>,
+    frame: Exclude<ClientFrame, { t: "register" | "login" | "md_login" }>,
   ): Promise<void> {
     this.ensureTables();
     const sql = this.ctx.storage.sql;

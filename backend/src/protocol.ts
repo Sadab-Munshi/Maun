@@ -277,6 +277,7 @@ export type ClientFrame =
   /** `dev`: which phone this is. A member-only relay looks at it before letting the phone in. */
   | { t: "register"; deviceKey: Uint8Array; identitySig: Uint8Array; deviceSig: Uint8Array; access: string | null; dev: DeviceReport | null }
   | { t: "login"; sig: Uint8Array; access: string | null; dev: DeviceReport | null }
+  | { t: "md_login"; deviceId: Uint8Array; sig: Uint8Array }
   | { t: "echo"; id: string; body: string }
   | { t: "md_challenge"; id: string }
   | { t: "md_enroll"; id: string; nonce: Uint8Array; deviceId: Uint8Array; deviceType: "phone" | "web" | "desktop" | "bot"; identityKey: Uint8Array; authKey: Uint8Array; accountSig: Uint8Array; identitySig: Uint8Array; authSig: Uint8Array }
@@ -355,6 +356,7 @@ export type ServerFrame =
       files: string;
     }
   | { t: "echo"; id: string; body: string; at: number }
+  | { t: "md_ready" }
   | { t: "md_challenge"; id: string; nonce: string }
   | { t: "md_enrolled"; id: string }
   | { t: "saved"; id: string; otks: number }
@@ -489,6 +491,12 @@ export function parseClientFrame(raw: string | ArrayBuffer): ClientFrame | Error
       const dev = frame.dev === undefined || frame.dev === null ? null : deviceReport(frame.dev);
       if (access === undefined || dev === undefined) return "bad_frame";
       return { t: "login", sig, access, dev };
+    }
+    case "md_login": {
+      const deviceId = fromBase64(frame.deviceId, DEVICE_ID_BYTES);
+      const sig = fromBase64(frame.sig, 72);
+      if (!deviceId || deviceId.length !== DEVICE_ID_BYTES || !sig) return "bad_frame";
+      return { t: "md_login", deviceId, sig };
     }
     case "echo":
       if (typeof frame.id !== "string" || typeof frame.body !== "string") return "bad_frame";

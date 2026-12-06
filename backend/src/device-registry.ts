@@ -107,6 +107,12 @@ export class DeviceRegistry {
     });
   }
 
+  /** Whether this exact device is still active; callers must recheck for each operation. */
+  isActive(deviceId: Uint8Array): boolean {
+    if (deviceId.length !== DEVICE_ID_BYTES) return false;
+    return this.storage.sql.exec("SELECT 1 FROM md_devices WHERE device_id = ? AND revoked_at IS NULL", hex(deviceId)).toArray().length > 0;
+  }
+
   /**
    * Check a device login proof. The calling socket must issue a fresh nonce,
    * consume it before verification, enforce expiry and recheck revocation on
