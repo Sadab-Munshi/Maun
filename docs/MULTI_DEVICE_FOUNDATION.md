@@ -27,4 +27,6 @@ The unused `backend/src/device-authorization.ts` and Android `crypto/DeviceAutho
 - Migrate Android identity/session persistence and implement authenticated discovery and per-target outbox with unit and relay integration tests. Keep ratchet updates and stored ciphertext atomic.
 - Exercise multiple devices, partial fan-out, duplicate delivery, lost ACK/reply, offline expiry, revoked sessions, reinstall/migration and media retrieval on real handsets. Record exactly what has and has not been verified.
 
+The unused Android `MultiDeviceFanout` helper selects active recipient devices and other active own devices from supplied lists, rejects malformed or ambiguous lists, and bounds each list to 64 entries for this experimental implementation. Its caller must authenticate device authorizations and establish freshness; the helper cannot do so and is not connected to sending, discovery or storage. The final protocol limit and registry semantics have not been specified.
+
 Until these slices are implemented and verified there is no device registry, companion linking, device revocation or multi-device E2EE in Maun. Bot and web support are later phases, not enabled by this design.
