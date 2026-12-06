@@ -21,6 +21,7 @@ import org.junit.Test
 import org.maun.messenger.crypto.Identity
 import org.maun.messenger.crypto.DeviceAuthorization
 import org.maun.messenger.crypto.DeviceCertificate
+import org.maun.messenger.crypto.DeviceSignalSessions
 import org.maun.messenger.crypto.SoftwareDeviceSigner
 import org.maun.messenger.crypto.SignalSessions
 import org.maun.messenger.support.FakeDb
@@ -141,6 +142,66 @@ class RelayConnectionTest {
         assertTrue(link.echo() >= 0)
         companion.stop()
         link.stop()
+    }
+
+    @Test
+    fun `two enrolled devices exchange signal ciphertext through the real relay`() = runBlocking {
+        val aliceAccount = Phone()
+        val bobAccount = Phone()
+        val alicePrimary = aliceAccount.connection().also { it.start() }
+        val bobPrimary = bobAccount.connection().also { it.start() }
+        assertEquals(RelayState.Online, alicePrimary.settle())
+        assertEquals(RelayState.Online, bobPrimary.settle())
+
+        data class Enrolled(val identity: Identity, val connection: RelayConnection, val database: FakeDb, val registration: Int)
+        suspend fun enroll(account: Phone, primary: RelayConnection): Enrolled {
+            val api = DeviceEnrollmentApi(primary)
+            val challenge = api.challenge()
+            val identity = Identity.generate()
+            val signer = SoftwareDeviceSigner().apply { create(challenge) }
+            val id = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }
+            val transcript = DeviceAuthorization.transcript(account.identity.publicKey, id, DeviceAuthorization.Type.PHONE, identity.publicKey, signer.publicKeySpki(), challenge)
+            api.enroll(account.identity.id, DeviceCertificate(id, DeviceAuthorization.Type.PHONE, identity.publicKey, signer.publicKeySpki(), challenge,
+                account.identity.sign(transcript), identity.sign(transcript), signer.sign(transcript)))
+            val socket = RelayConnection(relayUrl, identity, signer, scope, { true }, {},
+                backoff = Backoff(baseMillis = 50, maxMillis = 200), companion = CompanionCredentials(account.identity.id, id))
+            socket.start()
+            assertEquals(RelayState.Online, socket.settle())
+            return Enrolled(identity, socket, FakeDb(), SignalSessions.newRegistrationId())
+        }
+        val alice = enroll(aliceAccount, alicePrimary)
+        val bob = enroll(bobAccount, bobPrimary)
+        val bobSignal = SignalSessions(bob.identity, bob.registration, bob.database)
+        val published = bob.database.inTransaction { bobSignal.publishedKeys(1_000).first }
+        val otks = bob.database.inTransaction { bobSignal.newOneTimeKeys(1) }
+        DevicePrekeyApi(bob.connection).publish(published)
+        DevicePrekeyApi(bob.connection).publishOneTime(otks)
+        val aliceCertificate = DeviceDiscoveryApi(bob.connection).list(aliceAccount.identity.id).single().device
+        val bobCertificate = DeviceDiscoveryApi(alice.connection).list(bobAccount.identity.id).single().device
+        val bundle = DevicePrekeyApi(alice.connection).fetch(bobCertificate)
+        val aliceSession = DeviceSignalSessions(alice.identity, alice.registration, alice.database, bobCertificate)
+        val bobSession = DeviceSignalSessions(bob.identity, bob.registration, bob.database, aliceCertificate)
+        val plaintext = "hello from the enrolled device".toByteArray()
+        val encrypted = alice.database.inTransaction {
+            aliceSession.startSession(bundle)
+            aliceSession.encrypt(plaintext)
+        }
+        val aliceMailbox = DeviceMailboxApi(alice.connection)
+        val bobMailbox = DeviceMailboxApi(bob.connection)
+        aliceMailbox.send(bobAccount.identity.id, bobCertificate.deviceId, "12".repeat(16), encrypted.kind, encrypted.body)
+        val received = bobMailbox.poll()!!
+        assertEquals(aliceAccount.identity.id, received.senderAccount)
+        assertEquals(aliceCertificate.deviceId, received.senderDevice)
+        assertArrayEquals(plaintext, bob.database.inTransaction { bobSession.decrypt(received.kind, received.body) })
+        bobMailbox.acknowledge(received)
+        assertEquals(null, bobMailbox.poll())
+        val reply = "and a reply".toByteArray()
+        val sealedReply = bob.database.inTransaction { bobSession.encrypt(reply) }
+        bobMailbox.send(aliceAccount.identity.id, aliceCertificate.deviceId, "34".repeat(16), sealedReply.kind, sealedReply.body)
+        val deliveredReply = aliceMailbox.poll()!!
+        assertArrayEquals(reply, alice.database.inTransaction { aliceSession.decrypt(deliveredReply.kind, deliveredReply.body) })
+        aliceMailbox.acknowledge(deliveredReply)
+        alice.connection.stop(); bob.connection.stop(); alicePrimary.stop(); bobPrimary.stop()
     }
 
     @Test
