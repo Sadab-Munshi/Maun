@@ -83,20 +83,20 @@ import org.maun.messenger.crypto.QrCodec
 fun VerifiedBadge(verified: Boolean, modifier: Modifier = Modifier, explainable: Boolean = true) {
     if (!verified) return
     var explaining by remember { mutableStateOf(false) }
-    // Image, not Icon: an Icon would paint the whole shape in one colour and
-    // take the green and the white away.
-    Image(
-        painter = rememberVectorPainter(MaunIcons.Verified),
-        contentDescription = "Verified account",
-        modifier = if (explainable) {
-            modifier
-                .size(16.dp)
-                .clip(CircleShape)
-                .clickable(onClickLabel = "What this tick means") { explaining = true }
-        } else {
-            modifier.size(16.dp)
-        },
-    )
+    // Keep the familiar seal, but always pair it with a visible status label:
+    // the color/icon is not the only way this security state is conveyed.
+    Row(
+        modifier = if (explainable) modifier.clickable(onClickLabel = "What this tick means") { explaining = true } else modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Image(
+            painter = rememberVectorPainter(MaunIcons.Verified),
+            contentDescription = null,
+            modifier = Modifier.size(16.dp),
+        )
+        Text("Verified by Maun", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
     if (explainable && explaining) {
         AlertDialog(
             onDismissRequest = { explaining = false },
@@ -143,8 +143,8 @@ fun ScreenFrame(
                         .fillMaxWidth()
                         .weight(1f)
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 20.dp, vertical = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                        .padding(horizontal = QuietSpace.screenInset, vertical = QuietSpace.x4),
+                    verticalArrangement = Arrangement.spacedBy(QuietSpace.x4),
                 ) {
                     if (onBack == null) {
                         Text(

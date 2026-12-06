@@ -97,7 +97,18 @@ class ScreensTest {
     private val day = 24 * 60 * minute
 
     private fun shoot(name: String, content: @Composable () -> Unit) {
-        captureRoboImage("build/screens/$name.png") { MaunTheme(content) }
+        // Every captured state is reviewed across both semantic themes and
+        // both baseline and enlarged system font scale.
+        for (dark in listOf(false, true)) for (fontScale in listOf(1f, 2f)) {
+            val theme = if (dark) "dark" else "light"
+            val scale = if (fontScale == 2f) "200" else "100"
+            captureRoboImage("build/screens/${name}--$theme--${scale}pct.png") {
+                val density = androidx.compose.ui.platform.LocalDensity.current
+                androidx.compose.runtime.CompositionLocalProvider(
+                    androidx.compose.ui.platform.LocalDensity provides density.copy(fontScale = fontScale),
+                ) { MaunTheme(darkOverride = dark, content = content) }
+            }
+        }
     }
 
     private fun summary(peer: String, text: String, outgoing: Boolean, status: Int, ago: Long, unread: Int = 0) =
@@ -682,6 +693,12 @@ class ScreensTest {
                 incoming = SoundSettings.INCOMING_SYSTEM,
             ),
         )
+    }
+
+    @Test
+    @Config(qualifiers = "w900dp-h1100dp-xhdpi")
+    fun quietSignalLightDark200Review() = shoot("quiet-signal-phase1-light-dark-200") {
+        org.maun.messenger.ui.QuietSignalReviewPreview()
     }
 
     @Composable
