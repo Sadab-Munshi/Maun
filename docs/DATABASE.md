@@ -149,3 +149,7 @@ sent, then may be deleted; message IDs must never be reused even after cleanup.
 This outbox is not wired to `ChatEngine`. Callers must verify current device
 authorization before preparing and before delivery. The encrypted database
 also protects its ciphertext metadata and hashes at rest.
+
+Experimental device outbox draining uses SQLite rowid insertion order rather
+than random message-ID order, but rowid can change during database maintenance.
+A stable durable ordering key is required before production integration.

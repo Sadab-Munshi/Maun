@@ -11,6 +11,8 @@ import org.maun.messenger.data.DeviceOutboxDao
 import org.maun.messenger.data.DeviceOutboxEntity
 import org.maun.messenger.data.Transactor
 import org.maun.messenger.network.DeviceMailboxApi
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Experimental transactional fan-out. This is not connected to the chat engine.
@@ -25,6 +27,14 @@ class DeviceFanoutOutbox(
     private val storage: SignalStorage,
 ) {
     class Target(val device: AuthorizedDevice, val keys: PeerKeys?)
+
+    val localIdentityId: String get() = identity.id
+
+    fun hasSession(device: AuthorizedDevice): Boolean = tx.inTransaction {
+        DeviceSignalSessions(identity, registrationId, storage, device).hasSession()
+    }
+
+    fun forMessage(messageId: String): List<DeviceOutboxEntity> = tx.inTransaction { outbox.forMessage(messageId) }
 
     /**
      * Persist all ciphertexts atomically with the ratchets that produced them.
@@ -70,7 +80,7 @@ class DeviceFanoutOutbox(
     suspend fun deliver(entry: DeviceOutboxEntity, current: AuthorizedDevice, mailbox: DeviceMailboxApi): Boolean {
         require(current.accountId == entry.accountId && current.deviceId == entry.deviceId && current.identityId == entry.identityId)
         mailbox.send(entry.accountId, entry.deviceId, entry.messageId, entry.kind, entry.cipher)
-        return markSent(entry)
+        return withContext(Dispatchers.IO) { markSent(entry) }
     }
 
     fun pending(): List<DeviceOutboxEntity> = tx.inTransaction { outbox.pending() }

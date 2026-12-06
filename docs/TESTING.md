@@ -122,3 +122,8 @@ Where a claim is not backed by a test, the document says so.
 | `release.yml` | the signed release build on any `android/**` change to `main`, or by hand with `publish` | the signing certificate is not the expected one, or an APK is over 40 MB |
 | `screens.yml` | the screen tests on any `ui/` change | only if they fail to draw |
 | `classpath.yml` | by hand: exports everything the app compiles against as one artifact | nothing; it is for type-checking on a machine too small for the full build |
+
+Experimental multi-device unit tests exercise per-target encryption and retry,
+transaction rollback, version 7 to 8 Room migration, target selection including
+sender devices, encrypted envelope metadata and partial failures. They do not
+establish device-list completeness or exercise a user-facing multi-device chat.

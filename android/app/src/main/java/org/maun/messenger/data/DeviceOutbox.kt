@@ -28,7 +28,7 @@ interface DeviceOutboxDao {
     @Query("SELECT * FROM device_outbox WHERE message_id = :messageId ORDER BY account_id, device_id")
     fun forMessage(messageId: String): List<DeviceOutboxEntity>
 
-    @Query("SELECT * FROM device_outbox WHERE sent = 0 ORDER BY message_id, account_id, device_id")
+    @Query("SELECT * FROM device_outbox WHERE sent = 0 ORDER BY rowid")
     fun pending(): List<DeviceOutboxEntity>
 
     @Query("UPDATE device_outbox SET sent = 1 WHERE message_id = :messageId AND account_id = :accountId AND device_id = :deviceId AND identity_id = :identityId AND sent = 0")

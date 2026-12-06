@@ -30,6 +30,7 @@ import org.maun.messenger.data.AppDatabase
 import org.maun.messenger.data.RoomSignalStorage
 import org.maun.messenger.support.FakeDb
 import org.maun.messenger.network.DeviceMailboxApi
+import org.maun.messenger.network.DeviceDiscoveryApi
 import org.maun.messenger.network.Ready
 import org.maun.messenger.network.RelayException
 import org.maun.messenger.network.RelayLink
@@ -43,8 +44,7 @@ class DeviceFanoutOutboxTest {
     private lateinit var sender: Identity
     private lateinit var outbox: DeviceFanoutOutbox
 
-    private class Destination(account: Identity, number: Byte) {
-        val identity = Identity.generate()
+    private class Destination(account: Identity, number: Byte, val identity: Identity = Identity.generate()) {
         private val signer = SoftwareDeviceSigner().apply { create(ByteArray(32)) }
         val id = ByteArray(16) { number }
         private val challenge = ByteArray(32)
@@ -121,6 +121,14 @@ class DeviceFanoutOutboxTest {
     }
 
     @Test
+    fun `pending ciphertexts are delivered in preparation order rather than message id order`() {
+        val target = Destination(Identity.generate(), 1)
+        outbox.prepare("ff".repeat(16), byteArrayOf(1), listOf(DeviceFanoutOutbox.Target(target.authorized, target.keys)))
+        outbox.prepare("00".repeat(16), byteArrayOf(2), listOf(DeviceFanoutOutbox.Target(target.authorized, null)))
+        assertEquals(listOf("ff".repeat(16), "00".repeat(16)), outbox.pending().map { it.messageId })
+    }
+
+    @Test
     fun `wiping messages also clears experimental queued ciphertext`() = runBlocking {
         val destination = Destination(Identity.generate(), 1)
         outbox.prepare("04".repeat(16), byteArrayOf(1), listOf(DeviceFanoutOutbox.Target(destination.authorized, destination.keys)))
@@ -133,6 +141,87 @@ class DeviceFanoutOutboxTest {
         } finally {
             scope.cancel()
         }
+    }
+
+    @Test
+    fun `coordinator fans out to all recipients and other sender devices and holds failures in order`() = runBlocking {
+        val ownAccount = Identity.generate()
+        val peerAccount = Identity.generate()
+        val origin = Destination(ownAccount, 1, sender)
+        val ownOther = Destination(ownAccount, 2)
+        val first = Destination(peerAccount, 3)
+        val second = Destination(peerAccount, 4)
+        val devices = listOf(origin, ownOther, first, second)
+        val entries = devices.groupBy { it.authorized.accountId }.mapValues { (_, members) ->
+            members.map { DeviceDiscoveryApi.Entry(it.authorized, false) }
+        }
+        var keyRequests = 0
+        val sent = mutableListOf<Pair<String, String>>()
+        var failOnce = true
+        val link = object : RelayLink {
+            override val ready: Ready? = null
+            override suspend fun request(frame: JSONObject, timeoutMillis: Long): JSONObject {
+                val id = frame.getString("deviceId")
+                val message = frame.getString("messageId")
+                sent.add(id to message)
+                if (id == first.authorized.deviceId && failOnce) {
+                    failOnce = false
+                    throw RelayException("lost reply")
+                }
+                return JSONObject().put("t", "md_stored")
+            }
+            override fun send(frame: JSONObject) = false
+        }
+        val coordinator = DeviceFanoutCoordinator(ownAccount.id, origin.authorized.deviceId, outbox,
+            { account -> entries[account] ?: emptyList() },
+            { device -> keyRequests++; devices.single { it.authorized.deviceId == device.deviceId }.keys }, DeviceMailboxApi(link))
+        val one = "ff".repeat(16)
+        val two = "00".repeat(16)
+        val payload = "message".toByteArray()
+        val rows = coordinator.prepare(one, peerAccount.id, payload)
+        assertEquals(3, rows.size)
+        assertEquals(setOf(ownOther.authorized.deviceId, first.authorized.deviceId, second.authorized.deviceId), rows.map { it.deviceId }.toSet())
+        assertEquals(3, keyRequests)
+        coordinator.prepare(one, peerAccount.id, payload)
+        assertEquals(3, keyRequests)
+        coordinator.prepare(two, peerAccount.id, "later".toByteArray())
+        assertEquals(3, keyRequests)
+        for (destination in listOf(ownOther, first, second)) {
+            val row = rows.single { it.deviceId == destination.authorized.deviceId }
+            val receiver = DeviceSignalSessions(destination.identity, destination.registration, destination.store, origin.authorized)
+            val decoded = destination.store.inTransaction { DeviceEnvelope.decode(receiver.decrypt(row.kind, row.cipher)) }!!
+            assertEquals(ownAccount.id, decoded.sender)
+            assertEquals(peerAccount.id, decoded.recipient)
+            assertEquals(one, decoded.messageId)
+            assertArrayEquals(payload, decoded.payload)
+        }
+        val pass = coordinator.drain()
+        assertEquals(4, pass.sent)
+        assertEquals(setOf(DeviceFanoutCoordinator.DeviceRef(peerAccount.id, first.authorized.deviceId)), pass.held.keys)
+        assertEquals(listOf(one), sent.filter { it.first == first.authorized.deviceId }.map { it.second })
+        assertEquals(2, outbox.pending().size)
+        val retry = coordinator.drain()
+        assertEquals(2, retry.sent)
+        assertTrue(retry.held.isEmpty())
+        assertEquals(listOf(one, one, two), sent.filter { it.first == first.authorized.deviceId }.map { it.second })
+        assertTrue(outbox.pending().isEmpty())
+    }
+
+    @Test
+    fun `coordinator refuses missing sender and empty recipient device lists`() = runBlocking {
+        val own = Identity.generate()
+        val peer = Identity.generate()
+        val origin = Destination(own, 1, sender)
+        val link = object : RelayLink {
+            override val ready: Ready? = null
+            override suspend fun request(frame: JSONObject, timeoutMillis: Long) = JSONObject()
+            override fun send(frame: JSONObject) = false
+        }
+        val coordinator = DeviceFanoutCoordinator(own.id, origin.authorized.deviceId, outbox,
+            { account -> if (account == own.id) listOf(DeviceDiscoveryApi.Entry(origin.authorized, false)) else emptyList() },
+            { throw IllegalStateException("must not fetch") }, DeviceMailboxApi(link))
+        assertThrows(IllegalArgumentException::class.java) { runBlocking { coordinator.prepare("ab".repeat(16), peer.id, byteArrayOf(1)) } }
+        assertTrue(outbox.pending().isEmpty())
     }
 
     @Test
