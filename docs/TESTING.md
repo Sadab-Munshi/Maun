@@ -134,3 +134,8 @@ chat receive path is not yet implemented.
 Experimental outbox tests also reorder SQLite rowids and run VACUUM, check
 monotonic ordering and cleanup, and reject missing or corrupt order metadata.
 Older unordered experimental rows are held for manual reconciliation.
+
+`DeviceFanoutRelayTest` runs the experimental coordinator and inbox against the
+local relay with two recipients and a sender companion, including retry after
+a failed ACK. It does not exercise linking, the production chat UI or physical
+phones. CI fails if this test is skipped.
