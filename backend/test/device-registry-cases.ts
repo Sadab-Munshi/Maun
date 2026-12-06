@@ -1,6 +1,6 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { deviceAuthorizationTranscript, deviceRevocationTranscript, type DeviceAuthorization } from "../src/device-authorization";
+import { deviceAuthorizationTranscript, deviceRevocationTranscript, deviceLoginTranscript, type DeviceAuthorization } from "../src/device-authorization";
 import { DeviceQueue } from "../src/device-queue";
 import { DeviceRegistry, MAX_ENROLLMENT_CHALLENGES } from "../src/device-registry";
 import { makeDevice, makeIdentity, randomBytes } from "./helpers";
@@ -127,6 +127,35 @@ describe("experimental device registry storage", () => {
       const revokedRow = state.storage.sql.exec("SELECT revoked_at, revoke_signature FROM md_devices WHERE device_id = ?", firstId).one();
       expect(revokedRow.revoked_at).not.toBeNull();
       expect(new Uint8Array(revokedRow.revoke_signature as ArrayBuffer)).toEqual(signature);
+    });
+  });
+
+  it("authenticates only the enrolled device key and rejects a revoked device", async () => {
+    const account = await makeIdentity();
+    const identity = await makeIdentity();
+    const auth = await makeDevice();
+    const stranger = await makeDevice();
+    const stub = env.MAILBOX.get(env.MAILBOX.idFromName(account.mailboxId));
+    await runInDurableObject(stub, async (_, state) => {
+      const registry = new DeviceRegistry(state.storage, account.publicKey);
+      const device = randomBytes(16);
+      const nonce = registry.issueChallenge()!;
+      const enrollment = deviceAuthorizationTranscript(account.publicKey, device, "phone", identity.publicKey, auth.spki, nonce);
+      expect(await registry.enroll(nonce, {
+        deviceId: device, type: "phone", identityKey: identity.publicKey, authKey: auth.spki,
+        accountSignature: await account.sign(enrollment), identitySignature: await identity.sign(enrollment), authSignature: await auth.sign(enrollment),
+      })).toBe("registered");
+      const loginNonce = randomBytes(32);
+      const login = deviceLoginTranscript(account.publicKey, device, loginNonce);
+      const signature = await auth.sign(login);
+      expect(await registry.authenticate(device, loginNonce, signature)).toBe(true);
+      expect(await registry.authenticate(device, loginNonce, await stranger.sign(login))).toBe(false);
+      expect(await registry.authenticate(device, randomBytes(32), signature)).toBe(false);
+      expect(await registry.authenticate(randomBytes(16), loginNonce, signature)).toBe(false);
+      const revokeNonce = registry.issueChallenge()!;
+      const revoke = deviceRevocationTranscript(account.publicKey, device, revokeNonce);
+      expect(await registry.revoke(revokeNonce, device, await account.sign(revoke))).toBe("revoked");
+      expect(await registry.authenticate(device, loginNonce, signature)).toBe(false);
     });
   });
 

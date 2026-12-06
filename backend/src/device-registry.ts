@@ -6,10 +6,11 @@ import {
   DEVICE_CHALLENGE_BYTES,
   DEVICE_ID_BYTES,
   deviceRevocationTranscript,
+  deviceLoginTranscript,
   verifyDeviceAuthorization,
   type DeviceAuthorization,
 } from "./device-authorization";
-import { verifyIdentitySignature } from "./crypto/signatures";
+import { verifyDeviceSignature, verifyIdentitySignature } from "./crypto/signatures";
 
 export const ENROLLMENT_CHALLENGE_TTL_MS = 5 * 60 * 1000;
 export const MAX_ENROLLMENT_CHALLENGES = 8;
@@ -103,6 +104,27 @@ export class DeviceRegistry {
       sql.exec("DELETE FROM md_enrollment_challenges WHERE nonce = ?", hex(nonce));
       return "registered";
     });
+  }
+
+  /**
+   * Check a device login proof. The calling socket must issue a fresh nonce,
+   * consume it before verification, enforce expiry and recheck revocation on
+   * every privileged operation. A true result alone is not a session.
+   */
+  async authenticate(deviceId: Uint8Array, nonce: Uint8Array, signature: Uint8Array): Promise<boolean> {
+    const id = deviceId.slice();
+    const challenge = nonce.slice();
+    const proof = signature.slice();
+    if (id.length !== DEVICE_ID_BYTES || challenge.length !== DEVICE_CHALLENGE_BYTES) return false;
+    const sql = this.storage.sql;
+    const row = sql.exec("SELECT auth_key FROM md_devices WHERE device_id = ? AND revoked_at IS NULL", hex(id)).toArray()[0];
+    if (!row) return false;
+    const key = new Uint8Array(row.auth_key as ArrayBuffer);
+    if (!(await verifyDeviceSignature(key, deviceLoginTranscript(this.accountKey, id, challenge), proof))) return false;
+    const current = sql.exec("SELECT auth_key FROM md_devices WHERE device_id = ? AND revoked_at IS NULL", hex(id)).toArray()[0];
+    if (!current) return false;
+    const currentKey = new Uint8Array(current.auth_key as ArrayBuffer);
+    return key.length === currentKey.length && key.every((byte, index) => byte === currentKey[index]);
   }
 
   /**

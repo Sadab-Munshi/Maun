@@ -24,6 +24,18 @@ class DeviceAuthorizationTest {
     }
 
     @Test
+    fun `device login layout matches the relay and rejects malformed fields`() {
+        val bytes = DeviceAuthorization.loginTranscript(account, device, challenge)
+        assertEquals(
+            "1667b94017876bbfd989f4e5bad499e92a1c33205a15c956063ac42d0ce06dcf",
+            MessageDigest.getInstance("SHA-256").digest(bytes).toHex(),
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            DeviceAuthorization.loginTranscript(account, ByteArray(15), challenge)
+        }
+    }
+
+    @Test
     fun `revocation layout matches the relay and rejects malformed fields`() {
         val bytes = DeviceAuthorization.revocationTranscript(account, device, challenge)
         assertEquals(

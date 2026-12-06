@@ -19,6 +19,15 @@ object DeviceAuthorization {
 
     private val LABEL = "maun:device-authorize:v1\n".toByteArray(Charsets.US_ASCII)
     private val REVOKE_LABEL = "maun:device-revoke:v1\n".toByteArray(Charsets.US_ASCII)
+    private val LOGIN_LABEL = "maun:device-login:v1\n".toByteArray(Charsets.US_ASCII)
+
+    /** The socket must issue and consume a fresh nonce for each login. */
+    fun loginTranscript(accountKey: ByteArray, deviceId: ByteArray, nonce: ByteArray): ByteArray {
+        require(accountKey.size == ACCOUNT_KEY_BYTES)
+        require(deviceId.size == DEVICE_ID_BYTES)
+        require(nonce.size == CHALLENGE_BYTES)
+        return LOGIN_LABEL + accountKey + deviceId + nonce
+    }
 
     /** Experimental account-signed revocation using a single-use challenge. */
     fun revocationTranscript(accountKey: ByteArray, deviceId: ByteArray, challenge: ByteArray): ByteArray {

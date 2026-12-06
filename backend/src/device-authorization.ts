@@ -7,6 +7,7 @@ import { verifyDeviceSignature, verifyIdentitySignature } from "./crypto/signatu
 
 const LABEL = new TextEncoder().encode("maun:device-authorize:v1\n");
 const REVOKE_LABEL = new TextEncoder().encode("maun:device-revoke:v1\n");
+const DEVICE_LOGIN_LABEL = new TextEncoder().encode("maun:device-login:v1\n");
 export const ACCOUNT_KEY_BYTES = 32;
 export const DEVICE_ID_BYTES = 16;
 export const DEVICE_IDENTITY_BYTES = 32;
@@ -89,6 +90,20 @@ export function deviceRevocationTranscript(accountKey: Uint8Array, deviceId: Uin
   const out = new Uint8Array(REVOKE_LABEL.length + accountKey.length + deviceId.length + challenge.length);
   let offset = 0;
   for (const part of [REVOKE_LABEL, accountKey, deviceId, challenge]) {
+    out.set(part, offset);
+    offset += part.length;
+  }
+  return out;
+}
+
+/** Device login proof. The socket must issue and consume a fresh nonce itself. */
+export function deviceLoginTranscript(accountKey: Uint8Array, deviceId: Uint8Array, nonce: Uint8Array): Uint8Array {
+  if (accountKey.length !== ACCOUNT_KEY_BYTES || deviceId.length !== DEVICE_ID_BYTES || nonce.length !== DEVICE_CHALLENGE_BYTES) {
+    throw new RangeError("invalid device login fields");
+  }
+  const out = new Uint8Array(DEVICE_LOGIN_LABEL.length + accountKey.length + deviceId.length + nonce.length);
+  let offset = 0;
+  for (const part of [DEVICE_LOGIN_LABEL, accountKey, deviceId, nonce]) {
     out.set(part, offset);
     offset += part.length;
   }
