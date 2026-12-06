@@ -224,6 +224,8 @@ and say **unverified** when a handset or outside review would be needed.
 | `docs/API.md` | Routes, frames, limits, close codes — an index into `protocol.ts` |
 | `docs/DATABASE.md` | Every table in every store, the migration history, retention |
 | `docs/SECURITY.md` | What is encrypted with what, who sees what, and the honest limits |
+| `docs/PHASE0_AUDIT.md` | In-progress Phase 0 security and reliability review and verification gate |
+| `docs/MULTI_DEVICE_FOUNDATION.md` | Phase 1 multi-device design, unresolved trust boundaries and implementation slices |
 | `docs/TESTING.md` | What is tested by machine, what needs a phone, how to run it |
 | `docs/NOTIFICATIONS.md` | How a phone is woken, and why every part of it is shaped that way |
 | `docs/CHAT.md` | Selection, reactions, replies, scrolling, what a notification targets |
