@@ -28,6 +28,8 @@ import org.maun.messenger.crypto.SignalSessions
 import org.maun.messenger.crypto.SoftwareDeviceSigner
 import org.maun.messenger.data.AppDatabase
 import org.maun.messenger.data.RoomSignalStorage
+import org.maun.messenger.data.DeviceOutboxEntity
+import org.maun.messenger.data.MetaEntry
 import org.maun.messenger.support.FakeDb
 import org.maun.messenger.network.DeviceMailboxApi
 import org.maun.messenger.network.DeviceDiscoveryApi
@@ -67,7 +69,7 @@ class DeviceFanoutOutboxTest {
     fun open() {
         database = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).allowMainThreadQueries().build()
         sender = Identity.generate()
-        outbox = DeviceFanoutOutbox(database, database.deviceOutbox(), sender, SignalSessions.newRegistrationId(), RoomSignalStorage(database.signal()))
+        outbox = DeviceFanoutOutbox(database, database.deviceOutbox(), database.meta(), sender, SignalSessions.newRegistrationId(), RoomSignalStorage(database.signal()))
     }
 
     @After
@@ -125,7 +127,51 @@ class DeviceFanoutOutboxTest {
         val target = Destination(Identity.generate(), 1)
         outbox.prepare("ff".repeat(16), byteArrayOf(1), listOf(DeviceFanoutOutbox.Target(target.authorized, target.keys)))
         outbox.prepare("00".repeat(16), byteArrayOf(2), listOf(DeviceFanoutOutbox.Target(target.authorized, null)))
+        // Simulates rowid reassignment by database maintenance, not message order.
+        database.openHelper.writableDatabase.execSQL("UPDATE device_outbox SET rowid = 100 WHERE message_id = ?", arrayOf("ff".repeat(16)))
         assertEquals(listOf("ff".repeat(16), "00".repeat(16)), outbox.pending().map { it.messageId })
+        database.openHelper.writableDatabase.execSQL("VACUUM")
+        assertEquals(listOf("ff".repeat(16), "00".repeat(16)), outbox.pending().map { it.messageId })
+    }
+
+    @Test
+    fun `untracked old rows stop both sending and preparing rather than reorder`() {
+        val target = Destination(Identity.generate(), 1)
+        val oldId = "12".repeat(16)
+        database.deviceOutbox().insert(DeviceOutboxEntity(oldId, target.authorized.accountId, target.authorized.deviceId,
+            target.authorized.identityId, "hash", "targets", 3, byteArrayOf(1), false))
+        assertThrows(IllegalStateException::class.java) { outbox.pending() }
+        assertThrows(IllegalStateException::class.java) {
+            outbox.prepare("34".repeat(16), byteArrayOf(1), listOf(DeviceFanoutOutbox.Target(target.authorized, target.keys)))
+        }
+        assertEquals(1, database.deviceOutbox().all().size)
+    }
+
+    @Test
+    fun `invalid and duplicate persisted order fail closed`() {
+        val target = Destination(Identity.generate(), 1)
+        val one = "12".repeat(16)
+        val two = "34".repeat(16)
+        outbox.prepare(one, byteArrayOf(1), listOf(DeviceFanoutOutbox.Target(target.authorized, target.keys)))
+        outbox.prepare(two, byteArrayOf(2), listOf(DeviceFanoutOutbox.Target(target.authorized, null)))
+        database.meta().putInTransaction(MetaEntry("md-outbox-order:v1:$two", "1"))
+        assertThrows(IllegalStateException::class.java) { outbox.pending() }
+        database.meta().putInTransaction(MetaEntry("md-outbox-order:v1:$two", "not-a-number"))
+        assertThrows(IllegalStateException::class.java) { outbox.pending() }
+    }
+
+    @Test
+    fun `completed order metadata is cleaned and counter never reused`() {
+        val target = Destination(Identity.generate(), 1)
+        val one = "12".repeat(16)
+        val row = outbox.prepare(one, byteArrayOf(1), listOf(DeviceFanoutOutbox.Target(target.authorized, target.keys))).single()
+        assertEquals("1", database.meta().getInTransaction("md-outbox-order:v1:$one"))
+        outbox.markSent(row)
+        assertEquals(1, outbox.deleteCompleted(one))
+        assertEquals(null, database.meta().getInTransaction("md-outbox-order:v1:$one"))
+        val two = "34".repeat(16)
+        outbox.prepare(two, byteArrayOf(2), listOf(DeviceFanoutOutbox.Target(target.authorized, null)))
+        assertEquals("2", database.meta().getInTransaction("md-outbox-order:v1:$two"))
     }
 
     @Test

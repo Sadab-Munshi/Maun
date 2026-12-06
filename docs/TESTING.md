@@ -130,3 +130,7 @@ establish device-list completeness or exercise a user-facing multi-device chat.
 The experimental inbox tests cover rollback before ACK, lost-ACK exact-delivery retry after processor recreation, a changed-token
 duplicate held for reconciliation, and an unauthorized sender label. The actual
 chat receive path is not yet implemented.
+
+Experimental outbox tests also reorder SQLite rowids and run VACUUM, check
+monotonic ordering and cleanup, and reject missing or corrupt order metadata.
+Older unordered experimental rows are held for manual reconciliation.

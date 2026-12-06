@@ -893,6 +893,7 @@ class ChatEngine(
             tx.inTransaction {
                 dao.deleteAllOutbox()
                 deviceOutbox?.clear()
+                deviceOutbox?.clearOrders()
                 dao.deleteAllReactions()
                 dao.deleteAllMessages()
             }

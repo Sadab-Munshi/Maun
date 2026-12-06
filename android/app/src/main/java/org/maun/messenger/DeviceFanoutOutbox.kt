@@ -9,6 +9,8 @@ import org.maun.messenger.crypto.SignalStorage
 import org.maun.messenger.crypto.toHex
 import org.maun.messenger.data.DeviceOutboxDao
 import org.maun.messenger.data.DeviceOutboxEntity
+import org.maun.messenger.data.MetaDao
+import org.maun.messenger.data.MetaEntry
 import org.maun.messenger.data.Transactor
 import org.maun.messenger.network.DeviceMailboxApi
 import kotlinx.coroutines.Dispatchers
@@ -22,6 +24,7 @@ import kotlinx.coroutines.withContext
 class DeviceFanoutOutbox(
     private val tx: Transactor,
     private val outbox: DeviceOutboxDao,
+    private val meta: MetaDao,
     private val identity: Identity,
     private val registrationId: Int,
     private val storage: SignalStorage,
@@ -52,6 +55,7 @@ class DeviceFanoutOutbox(
         val digest = hash(content)
         val targetDigest = hash(ordered.joinToString("\n") { "${it.device.accountId}:${it.device.deviceId}:${it.device.identityId}" }.toByteArray(Charsets.US_ASCII))
         return tx.inTransaction {
+            validateOrdering()
             val existing = outbox.forMessage(messageId)
             if (existing.isNotEmpty()) {
                 require(existing.size == ordered.size && existing.all { it.payloadHash == digest && it.targetsHash == targetDigest }) {
@@ -59,6 +63,13 @@ class DeviceFanoutOutbox(
                 }
                 return@inTransaction existing
             }
+            check(meta.getInTransaction(orderKey(messageId)) == null) { "orphaned outbox ordering metadata" }
+            val counter = meta.getInTransaction(ORDER_COUNTER)
+            val last = if (counter == null) 0L else requireNotNull(counter.toLongOrNull()) { "invalid outbox order counter" }
+            check(last >= 0 && last < Long.MAX_VALUE) { "outbox order counter exhausted" }
+            val next = last + 1
+            meta.putInTransaction(MetaEntry(ORDER_COUNTER, next.toString()))
+            meta.putInTransaction(MetaEntry(orderKey(messageId), next.toString()))
             for (target in ordered) {
                 val device = target.device
                 val session = DeviceSignalSessions(identity, registrationId, storage, device)
@@ -83,13 +94,38 @@ class DeviceFanoutOutbox(
         return withContext(Dispatchers.IO) { markSent(entry) }
     }
 
-    fun pending(): List<DeviceOutboxEntity> = tx.inTransaction { outbox.pending() }
+    fun pending(): List<DeviceOutboxEntity> = tx.inTransaction {
+        val orders = validateOrdering()
+        outbox.pending().sortedWith(compareBy({ orders.getValue(it.messageId) }, { it.accountId }, { it.deviceId }))
+    }
 
-    fun deleteCompleted(messageId: String): Int = tx.inTransaction { outbox.deleteCompleted(messageId) }
+    /** Fail closed if rows from the earlier rowid-only experiment survive upgrade. */
+    private fun validateOrdering(): Map<String, Long> {
+        check(outbox.unorderedCount() == 0) { "old experimental outbox rows need ordering reconciliation" }
+        val rows = outbox.all()
+        val counter = meta.getInTransaction(ORDER_COUNTER)?.toLongOrNull()
+        val orders = mutableMapOf<String, Long>()
+        for (row in rows) {
+            val order = meta.getInTransaction(orderKey(row.messageId))?.toLongOrNull()
+            check(counter != null && order != null && order > 0 && order <= counter) { "invalid outbox ordering metadata" }
+            orders[row.messageId] = order
+        }
+        check(orders.values.toSet().size == orders.size) { "duplicate outbox ordering metadata" }
+        return orders
+    }
+
+    fun deleteCompleted(messageId: String): Int = tx.inTransaction {
+        val deleted = outbox.deleteCompleted(messageId)
+        if (deleted > 0) outbox.deleteOrder(messageId)
+        deleted
+    }
+
+    private fun orderKey(messageId: String) = "md-outbox-order:v1:$messageId"
 
     private fun hash(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).toHex()
 
     companion object {
+        private const val ORDER_COUNTER = "md-outbox-order-counter:v1"
         const val MAX_TARGETS = 128
         const val MAX_CIPHERTEXT_BYTES = 8192
         const val MAX_PAYLOAD_BYTES = 8192

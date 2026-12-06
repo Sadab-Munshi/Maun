@@ -150,6 +150,8 @@ This outbox is not wired to `ChatEngine`. Callers must verify current device
 authorization before preparing and before delivery. The encrypted database
 also protects its ciphertext metadata and hashes at rest.
 
-Experimental device outbox draining uses SQLite rowid insertion order rather
-than random message-ID order, but rowid can change during database maintenance.
-A stable durable ordering key is required before production integration.
+The experimental device outbox stores a monotonic per-message ordering value
+in the encrypted `meta` table, transactionally with ciphertext and ratchets.
+Completed messages and wipes remove their order entries, but retain the counter.
+Old experimental rows without order metadata fail closed and require explicit
+reconciliation; ordering cannot safely be reconstructed from message IDs.
