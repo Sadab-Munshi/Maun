@@ -71,13 +71,6 @@ Tables are created on first use in `ensureTables()` in `backend/src/mailbox.ts`.
 Changes are additive `ALTER TABLE` guarded by a `pragma_table_info` check — the
 `wake_retry.seen` column is the pattern to copy.
 
-The experimental account-socket device enrollment frames initialize `md_registry_account`,
-`md_enrollment_challenges` and `md_devices` on first use (`device-registry.ts`).
-They store public keys, signed certificates and pending challenges; pending
-challenges expire after five minutes and are cleaned up on the next challenge
-request. Account retirement clears those rows. Experimental `md_prekeys` / `md_otks` / `md_otk_ids` tables are initialized on device prekey publication or retrieval; keys are scoped by enrolled device and cleared on revocation or retirement. The bounded one-time-key ID history needs a production rotation/migration policy. Experimental `mdq_messages` and `mdq_dedup` tables hold device-scoped ciphertext and retry tombstones. They are initialized by experimental companion queue operations, expire through the mailbox alarm, and are cleared on device revocation or account retirement. The chat engine does not use them. See
-[MULTI_DEVICE_FOUNDATION.md](MULTI_DEVICE_FOUNDATION.md).
-
 | Table | Holds | Goes away |
 |---|---|---|
 | `account` | The identity key, the registration nonce, the day it registered | Never; deleting it is what "leave" does |
@@ -138,20 +131,3 @@ identity key's private half off the phone, and any record of who talked to whom.
 The relay keeps the sender's ID on each queued message while it waits — that is
 the one piece of addressing it cannot do without, and it goes when the message
 does. See [SECURITY.md](SECURITY.md) for what that leaves visible.
-
-### Experimental device outbox (schema 8)
-
-`device_outbox` stores one immutable Signal ciphertext per logical message and
-recipient account/device/identity, with payload and target-set hashes and a
-per-target sent flag. Preparing all rows and advancing their Signal ratchets
-runs in one Room transaction. Rows are kept until all targets have been marked
-sent, then may be deleted; message IDs must never be reused even after cleanup.
-This outbox is not wired to `ChatEngine`. Callers must verify current device
-authorization before preparing and before delivery. The encrypted database
-also protects its ciphertext metadata and hashes at rest.
-
-The experimental device outbox stores a monotonic per-message ordering value
-in the encrypted `meta` table, transactionally with ciphertext and ratchets.
-Completed messages and wipes remove their order entries, but retain the counter.
-Old experimental rows without order metadata fail closed and require explicit
-reconciliation; ordering cannot safely be reconstructed from message IDs.

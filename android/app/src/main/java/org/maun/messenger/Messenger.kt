@@ -422,8 +422,6 @@ class Messenger(context: Context) {
                 db.signal().clearSessions()
                 db.signal().clearPreKeys()
                 db.signal().clearKyberUses()
-                db.deviceOutbox().clear()
-                db.deviceOutbox().clearOrders()
             }
             db.meta().put(MetaEntry(KEY_REGISTRATION_ID, SignalSessions.newRegistrationId().toString()))
             // The new account's mailbox has never been given a wake-up address.
@@ -467,7 +465,6 @@ class Messenger(context: Context) {
             selfId = identity.id,
             signal = SignalSessions(identity, registrationId, RoomSignalStorage(db.signal())),
             dao = db.chat(),
-            deviceOutbox = db.deviceOutbox(),
             tx = db,
             scope = chatScope,
             push = object : PushState {
@@ -789,8 +786,6 @@ class Messenger(context: Context) {
                 db.signal().clearSessions()
                 db.signal().clearPreKeys()
                 db.signal().clearKyberUses()
-                db.deviceOutbox().clear()
-                db.deviceOutbox().clearOrders()
             }
             db.meta().put(MetaEntry(KEY_REGISTRATION_ID, contents.registrationId.toString()))
             // A mailbox this phone has not been woken on yet.

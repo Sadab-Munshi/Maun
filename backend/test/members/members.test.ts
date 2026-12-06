@@ -2,17 +2,13 @@ import { SELF, env, runInDurableObject } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { handleAuth } from "../../src/auth";
 import { ADMIN_LOCK_MS, ADMIN_TRIES, CODES_PER_DAY, CODE_ATTEMPTS, CODE_GAP_MS, CODE_TTL_MS, MAIL_DAILY_CAP, forgetSchema } from "../../src/members";
-import { CLOSE_ACCESS_REQUIRED, CLOSE_BANNED, CLOSE_PENDING, MEMBER_CHECK_MS, isUsername, fromBase64, toBase64 } from "../../src/protocol";
-import { deviceAuthorizationTranscript, deviceLoginTranscript } from "../../src/device-authorization";
+import { CLOSE_ACCESS_REQUIRED, CLOSE_BANNED, CLOSE_PENDING, MEMBER_CHECK_MS, isUsername } from "../../src/protocol";
 import {
   connect,
   freshIp,
   hangUp,
   keysFrame,
   loginFrame,
-  login,
-  makeDevice,
-  makeIdentity,
   makeUser,
   randomBytes,
   registerFrame,
@@ -1098,51 +1094,4 @@ describe("the sealed identity backup", () => {
     await hangUp(inbox);
   });
 
-});
-
-describe("device enrollment on a member relay", () => {
-  it("enrolls an account-authorized device on an approved member's socket", async () => {
-    const user = await member("device@example.com", "deviceuser");
-    const inbox = await login(user.identity, user.device);
-    inbox.sendJson({ t: "md_challenge", id: "challenge" });
-    const answer = await inbox.nextJson();
-    expect(answer).toMatchObject({ t: "md_challenge", id: "challenge" });
-    const nonce = fromBase64(answer.nonce, 32)!;
-    const deviceId = randomBytes(16);
-    const identity = await makeIdentity();
-    const auth = await makeDevice();
-    const transcript = deviceAuthorizationTranscript(user.identity.publicKey, deviceId, "phone", identity.publicKey, auth.spki, nonce);
-    inbox.sendJson({
-      t: "md_enroll", id: "enroll", nonce: toBase64(nonce), deviceId: toBase64(deviceId), deviceType: "phone",
-      identityKey: toBase64(identity.publicKey), authKey: toBase64(auth.spki),
-      accountSig: toBase64(await user.identity.sign(transcript)), identitySig: toBase64(await identity.sign(transcript)), authSig: toBase64(await auth.sign(transcript)),
-    });
-    expect(await inbox.nextJson()).toEqual({ t: "md_enrolled", id: "enroll" });
-    const connection = await connect(user.id);
-    const loginProof = deviceLoginTranscript(user.identity.publicKey, deviceId, connection.nonce);
-    connection.inbox.sendJson({ t: "md_login", deviceId: toBase64(deviceId), sig: toBase64(await auth.sign(loginProof)) });
-    expect(await connection.inbox.nextJson()).toEqual({ t: "md_ready" });
-    connection.inbox.sendJson({ t: "md_devices", id: "list", of: user.id });
-    expect(await connection.inbox.nextJson()).toMatchObject({ t: "md_devices", id: "list", of: user.id, devices: [{ deviceId: toBase64(deviceId), revocation: null }] });
-    const spk = randomBytes(33);
-    const kpk = randomBytes(1569);
-    connection.inbox.sendJson({ t: "md_put_keys", id: "put", regId: 1,
-      spk: { id: 1, key: toBase64(spk), sig: toBase64(await identity.sign(spk)) },
-      kpk: { id: 1, key: toBase64(kpk), sig: toBase64(await identity.sign(kpk)) } });
-    expect(await connection.inbox.nextJson()).toEqual({ t: "md_keys_saved", id: "put" });
-    const deviceHex = Array.from(deviceId, (b) => b.toString(16).padStart(2, "0")).join("");
-    inbox.sendJson({ t: "md_get_keys", id: "get", of: user.id, deviceId: deviceHex });
-    expect(await inbox.nextJson()).toMatchObject({ t: "md_keys", id: "get", of: user.id, deviceId: deviceHex, regId: 1, otk: null });
-    connection.inbox.sendJson({ t: "md_send", id: "send", to: user.id, deviceId: deviceHex, messageId: "a".repeat(32), kind: 3, body: toBase64(randomBytes(30)) });
-    expect(await connection.inbox.nextJson()).toEqual({ t: "md_stored", id: "send" });
-    connection.inbox.sendJson({ t: "md_poll", id: "poll" });
-    const delivery = await connection.inbox.nextJson();
-    const message = delivery.message as { seq: number; token: string };
-    connection.inbox.sendJson({ t: "md_ack", id: "ack", seq: message.seq, token: message.token });
-    expect(await connection.inbox.nextJson()).toEqual({ t: "md_acked", id: "ack" });
-    inbox.sendJson({ t: "echo", id: "primary", body: "ok" });
-    expect(await inbox.nextJson()).toMatchObject({ t: "echo", id: "primary" });
-    await hangUp(connection.inbox);
-    await hangUp(inbox);
-  });
 });

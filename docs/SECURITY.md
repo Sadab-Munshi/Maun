@@ -35,20 +35,6 @@ it cannot export.
 Transport is TLS everywhere (Cloudflare terminates it; the phone speaks `wss://`
 and `https://` only).
 
-## Experimental device enrollment
-
-An authenticated account socket can request a short-lived challenge and submit
-an account-signed device certificate with proofs for the proposed Signal and
-login keys (`md_challenge`, `md_enroll`). Challenges are single-use on a
-successful enrollment. An enrolled device may authenticate a separate restricted
-socket with its login key and a fresh nonce; it receives neither the primary
-queue nor the primary file token and currently supports echo, experimental signed device discovery device-scoped prekey publication and retrieval, and device-scoped ciphertext send, poll and acknowledgement. This queue has no push wake-up or chat integration. Revoked
-devices are refused on login and checked again on each request. The account socket can submit a challenge-bound signed revocation; successful revocation closes the matching companion socket and deletes its experimental queue and prekeys. There is no
-user-facing linking or multi-device
-messaging yet. Discovery verifies certificates and revocation proofs on Android, but a relay can omit records or hide a revocation; device-list completeness, freshness and rollback remain unresolved. See
-[MULTI_DEVICE_FOUNDATION.md](MULTI_DEVICE_FOUNDATION.md) before using or
-extending this path; it has not received an independent review.
-
 ## Identity and trust
 
 - **Your ID is your key.** Two phones can compare a safety number out loud and

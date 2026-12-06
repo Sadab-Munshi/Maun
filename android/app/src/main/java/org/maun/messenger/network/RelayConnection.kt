@@ -28,10 +28,8 @@ import okhttp3.WebSocketListener
 import org.json.JSONException
 import org.json.JSONObject
 import org.maun.messenger.crypto.AuthTranscript
-import org.maun.messenger.crypto.DeviceAuthorization
 import org.maun.messenger.crypto.DeviceSigner
 import org.maun.messenger.crypto.Identity
-import org.maun.messenger.crypto.hexToBytes
 
 sealed interface RelayState {
     /** Not trying to connect (the app is in the background, or was never started). */
@@ -96,16 +94,6 @@ data class Ready(
     val verified: Boolean = false,
 )
 
-/** Public account and device identifiers for an enrolled companion. */
-class CompanionCredentials(val accountId: String, deviceId: ByteArray) {
-    private val id = deviceId.copyOf()
-    init {
-        require(accountId.matches(Regex("[0-9a-f]{64}")))
-        require(id.size == DeviceAuthorization.DEVICE_ID_BYTES)
-    }
-    fun deviceId(): ByteArray = id.copyOf()
-}
-
 /** What the messaging code needs from a connection. */
 interface RelayLink {
     /** Set while logged in, null otherwise. */
@@ -161,10 +149,8 @@ class RelayConnection(
     private val awaitingApproval: () -> Boolean = { false },
     /** What this phone says about itself, for a member-only relay to look at before it lets the phone in. */
     private val phone: () -> JSONObject? = { null },
-    /** Experimental companion login; the account identity private key is not needed. */
-    private val companion: CompanionCredentials? = null,
 ) : RelayLink {
-    private val request = Request.Builder().url(RelayClient.socketUrl(relayUrl, companion?.accountId ?: identity.id)).build()
+    private val request = Request.Builder().url(RelayClient.socketUrl(relayUrl, identity.id)).build()
 
     private val _state = MutableStateFlow<RelayState>(RelayState.Offline)
     val state: StateFlow<RelayState> = _state.asStateFlow()
@@ -327,10 +313,7 @@ class RelayConnection(
                                 is Answer.Refuse -> return End.Rejected(answer.reason)
                                 Answer.NeedLogin -> return End.LoginNeeded(null)
                             }
-                            "ready", "md_ready" -> {
-                                if ((frame.optString("t") == "md_ready") != (companion != null)) {
-                                    return End.Rejected("The relay answered with an unexpected login type.")
-                                }
+                            "ready" -> {
                                 onLoggedIn()
                                 val context = currentCoroutineContext()
                                 // Under the same lock as stop(): either the stop came first and
@@ -412,16 +395,6 @@ class RelayConnection(
             return Answer.Refuse("The relay sent a greeting this app cannot read.")
         }
         val encoder = Base64.getEncoder()
-        if (companion != null) {
-            if (!hello.optBoolean("registered") || !device.exists()) {
-                return Answer.Refuse("This companion is not registered on the relay.")
-            }
-            val id = companion.deviceId()
-            val signature = device.sign(DeviceAuthorization.loginTranscript(companion.accountId.hexToBytes(), id, nonce))
-            return Answer.Send(JSONObject().put("t", "md_login")
-                .put("deviceId", encoder.encodeToString(id))
-                .put("sig", encoder.encodeToString(signature)).toString(), withToken = false)
-        }
         // Shown whenever there is one: a relay that already knows this ID ignores it.
         val memberOnly = hello.optBoolean("access")
         val token = if (memberOnly) accessToken() else null

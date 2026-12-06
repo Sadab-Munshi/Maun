@@ -84,7 +84,7 @@ jobs:
         # They skip themselves when no relay is configured. Here one is, so a
         # skip would mean the app and the relay were never tested together.
         run: |
-          for name in network.RelayConnectionTest ChatEngineTest DeviceFanoutRelayTest; do
+          for name in network.RelayConnectionTest ChatEngineTest; do
             report="app/build/test-results/testDebugUnitTest/TEST-org.maun.messenger.$name.xml"
             grep -o '<testsuite [^>]*>' "$report"
             if ! grep -q 'skipped="0"' "$report"; then

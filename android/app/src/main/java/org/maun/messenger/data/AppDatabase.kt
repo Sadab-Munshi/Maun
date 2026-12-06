@@ -30,13 +30,6 @@ interface MetaDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun put(entry: MetaEntry)
-
-    /** Synchronous variants for use inside a Room transaction on a worker thread. */
-    @Query("SELECT value FROM meta WHERE `key` = :key")
-    fun getInTransaction(key: String): String?
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    fun putInTransaction(entry: MetaEntry)
 }
 
 /**
@@ -113,14 +106,13 @@ interface ContactDao {
         ContactEntity::class,
         MessageEntity::class,
         OutboxEntity::class,
-        DeviceOutboxEntity::class,
         BlockedEntity::class,
         ReactionEntity::class,
         SessionEntity::class,
         PreKeyEntity::class,
         KyberUseEntity::class,
     ],
-    version = 8,
+    version = 7,
     exportSchema = true,
     // Room writes these migrations itself from the committed schema files, so
     // they cannot disagree with them.
@@ -130,7 +122,6 @@ interface ContactDao {
         AutoMigration(from = 4, to = 5),
         AutoMigration(from = 5, to = 6),
         AutoMigration(from = 6, to = 7),
-        AutoMigration(from = 7, to = 8),
     ],
 )
 abstract class AppDatabase : RoomDatabase(), Transactor {
@@ -144,8 +135,6 @@ abstract class AppDatabase : RoomDatabase(), Transactor {
     abstract fun chat(): ChatDao
 
     abstract fun signal(): SignalDao
-
-    abstract fun deviceOutbox(): DeviceOutboxDao
 
     override fun <T> inTransaction(block: () -> T): T = runInTransaction(Callable { block() })
 

@@ -62,13 +62,9 @@ class FakeDb : ChatDao, SignalStorage, Transactor {
 
     /** The small key/value store beside the messages: registration, tokens, picture versions. */
     fun meta(): MetaDao = object : MetaDao {
-        override suspend fun get(key: String): String? = getInTransaction(key)
+        override suspend fun get(key: String): String? = lock.withLock { state.meta[key] }
 
-        override suspend fun put(entry: MetaEntry) = putInTransaction(entry)
-
-        override fun getInTransaction(key: String): String? = lock.withLock { state.meta[key] }
-
-        override fun putInTransaction(entry: MetaEntry) = lock.withLock {
+        override suspend fun put(entry: MetaEntry) = lock.withLock {
             state = state.copy(meta = state.meta + (entry.key to entry.value))
         }
     }

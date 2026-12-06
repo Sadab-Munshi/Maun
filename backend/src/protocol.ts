@@ -33,8 +33,6 @@
 //
 // The relay never sees plaintext: `body` is a Signal ciphertext.
 
-import { DEVICE_ID_BYTES, DEVICE_IDENTITY_BYTES } from "./device-authorization";
-
 /**
  * Bumped whenever a frame changes in a way old clients cannot read. Wake-ups
  * (`put_push`, `drop_push`, and `push` and `queued` in `ready`) were added
@@ -277,18 +275,7 @@ export type ClientFrame =
   /** `dev`: which phone this is. A member-only relay looks at it before letting the phone in. */
   | { t: "register"; deviceKey: Uint8Array; identitySig: Uint8Array; deviceSig: Uint8Array; access: string | null; dev: DeviceReport | null }
   | { t: "login"; sig: Uint8Array; access: string | null; dev: DeviceReport | null }
-  | { t: "md_login"; deviceId: Uint8Array; sig: Uint8Array }
   | { t: "echo"; id: string; body: string }
-  | { t: "md_challenge"; id: string }
-  | { t: "md_devices"; id: string; of: string }
-  | { t: "md_revoke"; id: string; nonce: Uint8Array; deviceId: Uint8Array; accountSig: Uint8Array }
-  | { t: "md_enroll"; id: string; nonce: Uint8Array; deviceId: Uint8Array; deviceType: "phone" | "web" | "desktop" | "bot"; identityKey: Uint8Array; authKey: Uint8Array; accountSig: Uint8Array; identitySig: Uint8Array; authSig: Uint8Array }
-  | { t: "md_put_keys"; id: string; regId: number; spk: SignedKey; kpk: SignedKey }
-  | { t: "md_put_otks"; id: string; keys: OneTimeKey[] }
-  | { t: "md_get_keys"; id: string; of: string; deviceId: string }
-  | { t: "md_send"; id: string; to: string; deviceId: string; messageId: string; kind: number; body: Uint8Array }
-  | { t: "md_poll"; id: string }
-  | { t: "md_ack"; id: string; seq: number; token: string }
   | { t: "put_keys"; id: string; regId: number; spk: SignedKey; kpk: SignedKey }
   | { t: "put_otks"; id: string; keys: OneTimeKey[] }
   | { t: "get_keys"; id: string; of: string }
@@ -332,8 +319,6 @@ export type ClientFrame =
  */
 export type DeviceReport = { hash: string; did: string | null; maker: string; model: string; os: string; app: string | null };
 
-export type WireDevice = { deviceId: string; deviceType: "phone" | "web" | "desktop" | "bot"; identityKey: string; authKey: string; nonce: string; accountSig: string; identitySig: string; authSig: string; revocation: { nonce: string; accountSig: string } | null };
-
 type WireSignedKey = { id: number; key: string; sig: string };
 
 export type ServerFrame =
@@ -366,16 +351,6 @@ export type ServerFrame =
       files: string;
     }
   | { t: "echo"; id: string; body: string; at: number }
-  | { t: "md_ready" }
-  | { t: "md_devices"; id: string; of: string; devices: WireDevice[] }
-  | { t: "md_challenge"; id: string; nonce: string }
-  | { t: "md_enrolled"; id: string }
-  | { t: "md_revoked"; id: string }
-  | { t: "md_stored"; id: string }
-  | { t: "md_delivery"; id: string; message: { seq: number; from: string; senderDevice: string; kind: number; body: string; token: string; at: number } | null }
-  | { t: "md_acked"; id: string }
-  | { t: "md_keys_saved"; id: string }
-  | { t: "md_keys"; id: string; of: string; deviceId: string; regId: number; spk: WireSignedKey; kpk: WireSignedKey; otk: { id: number; key: string } | null }
   | { t: "saved"; id: string; otks: number }
   | {
       t: "keys";
@@ -407,8 +382,6 @@ export type FailureCode =
   | "rate_limited"
   | "self"
   | "unavailable"
-  /** Experimental device enrollment was refused or reached a limit. */
-  | "device_conflict" | "device_bad_ack" | "device_limit" | "device_bad_proof" | "device_challenge_invalid" | "device_exists" | "device_not_allowed" | "device_not_active"
   /** Nobody has that username, or the relay keeps no usernames. */
   | "no_such_user"
   /** This relay has no calls set up. */
@@ -509,49 +482,15 @@ export function parseClientFrame(raw: string | ArrayBuffer): ClientFrame | Error
       if (access === undefined || dev === undefined) return "bad_frame";
       return { t: "login", sig, access, dev };
     }
-    case "md_login": {
-      const deviceId = fromBase64(frame.deviceId, DEVICE_ID_BYTES);
-      const sig = fromBase64(frame.sig, 72);
-      if (!deviceId || deviceId.length !== DEVICE_ID_BYTES || !sig) return "bad_frame";
-      return { t: "md_login", deviceId, sig };
-    }
     case "echo":
       if (typeof frame.id !== "string" || typeof frame.body !== "string") return "bad_frame";
       return { t: "echo", id: frame.id, body: frame.body };
-    case "md_devices":
-      if (!isRequestId(frame.id) || typeof frame.of !== "string" || !isMailboxId(frame.of)) return "bad_frame";
-      return { t: "md_devices", id: frame.id, of: frame.of };
-    case "md_challenge":
-      return isRequestId(frame.id) ? { t: "md_challenge", id: frame.id } : "bad_frame";
-    case "md_revoke": {
-      const nonce = fromBase64(frame.nonce, NONCE_BYTES);
-      const deviceId = fromBase64(frame.deviceId, DEVICE_ID_BYTES);
-      const accountSig = fromBase64(frame.accountSig, SIGNATURE_BYTES);
-      if (!isRequestId(frame.id) || !nonce || nonce.length !== NONCE_BYTES || !deviceId || deviceId.length !== DEVICE_ID_BYTES || !accountSig || accountSig.length !== SIGNATURE_BYTES) return "bad_frame";
-      return { t: "md_revoke", id: frame.id, nonce, deviceId, accountSig };
-    }
-    case "md_enroll": {
-      const nonce = fromBase64(frame.nonce, NONCE_BYTES);
-      const deviceId = fromBase64(frame.deviceId, DEVICE_ID_BYTES);
-      const identityKey = fromBase64(frame.identityKey, DEVICE_IDENTITY_BYTES);
-      const authKey = fromBase64(frame.authKey, DEVICE_KEY_BYTES);
-      const accountSig = fromBase64(frame.accountSig, SIGNATURE_BYTES);
-      const identitySig = fromBase64(frame.identitySig, SIGNATURE_BYTES);
-      const authSig = fromBase64(frame.authSig, 72);
-      if (!isRequestId(frame.id) || !nonce || nonce.length !== NONCE_BYTES || !deviceId || deviceId.length !== DEVICE_ID_BYTES ||
-          !identityKey || identityKey.length !== DEVICE_IDENTITY_BYTES || !authKey || authKey.length !== DEVICE_KEY_BYTES ||
-          !accountSig || accountSig.length !== SIGNATURE_BYTES || !identitySig || identitySig.length !== SIGNATURE_BYTES || !authSig ||
-          (frame.deviceType !== "phone" && frame.deviceType !== "web" && frame.deviceType !== "desktop" && frame.deviceType !== "bot")) return "bad_frame";
-      return { t: "md_enroll", id: frame.id, nonce, deviceId, deviceType: frame.deviceType, identityKey, authKey, accountSig, identitySig, authSig };
-    }
-    case "md_put_keys":
     case "put_keys": {
       const spk = signedKey(frame.spk, EC_KEY_BYTES);
       const kpk = signedKey(frame.kpk, KYBER_KEY_BYTES);
       if (!isRequestId(frame.id) || !isRegistrationId(frame.regId) || !spk || !kpk) return "bad_frame";
-      return { t: frame.t, id: frame.id, regId: frame.regId, spk, kpk };
+      return { t: "put_keys", id: frame.id, regId: frame.regId, spk, kpk };
     }
-    case "md_put_otks":
     case "put_otks": {
       if (!isRequestId(frame.id) || !Array.isArray(frame.keys)) return "bad_frame";
       if (frame.keys.length === 0 || frame.keys.length > MAX_ONE_TIME_KEYS_PER_FRAME) return "bad_frame";
@@ -563,25 +502,8 @@ export function parseClientFrame(raw: string | ArrayBuffer): ClientFrame | Error
         if (!isKeyId(id) || !bytes || bytes.length !== EC_KEY_BYTES) return "bad_frame";
         keys.push({ id, key: bytes });
       }
-      return { t: frame.t, id: frame.id, keys };
+      return { t: "put_otks", id: frame.id, keys };
     }
-    case "md_send": {
-      const body = fromBase64(frame.body, MAX_BODY_BYTES);
-      if (!isRequestId(frame.id) || typeof frame.to !== "string" || !isMailboxId(frame.to) ||
-          typeof frame.deviceId !== "string" || !/^[0-9a-f]{32}$/.test(frame.deviceId) ||
-          typeof frame.messageId !== "string" || !/^[0-9a-f]{32}$/.test(frame.messageId) ||
-          (frame.kind !== KIND_MESSAGE && frame.kind !== KIND_PREKEY_MESSAGE) || !body || body.length === 0) return "bad_frame";
-      return { t: "md_send", id: frame.id, to: frame.to, deviceId: frame.deviceId, messageId: frame.messageId, kind: frame.kind, body };
-    }
-    case "md_poll":
-      return isRequestId(frame.id) ? { t: "md_poll", id: frame.id } : "bad_frame";
-    case "md_ack":
-      if (!isRequestId(frame.id) || typeof frame.seq !== "number" || !Number.isSafeInteger(frame.seq) || frame.seq <= 0 ||
-          typeof frame.token !== "string" || !/^[0-9a-f]{32}$/.test(frame.token)) return "bad_frame";
-      return { t: "md_ack", id: frame.id, seq: frame.seq, token: frame.token };
-    case "md_get_keys":
-      if (!isRequestId(frame.id) || typeof frame.of !== "string" || !isMailboxId(frame.of) || typeof frame.deviceId !== "string" || !/^[0-9a-f]{32}$/.test(frame.deviceId)) return "bad_frame";
-      return { t: "md_get_keys", id: frame.id, of: frame.of, deviceId: frame.deviceId };
     case "get_keys":
       if (!isRequestId(frame.id) || typeof frame.of !== "string" || !isMailboxId(frame.of)) return "bad_frame";
       return { t: "get_keys", id: frame.id, of: frame.of };
