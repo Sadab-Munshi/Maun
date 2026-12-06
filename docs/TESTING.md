@@ -127,3 +127,6 @@ Experimental multi-device unit tests exercise per-target encryption and retry,
 transaction rollback, version 7 to 8 Room migration, target selection including
 sender devices, encrypted envelope metadata and partial failures. They do not
 establish device-list completeness or exercise a user-facing multi-device chat.
+The experimental inbox tests cover rollback before ACK, a lost-ACK duplicate
+held for reconciliation, and an unauthorized sender label; durable duplicate
+reconciliation and the actual chat receive path are not yet implemented.
