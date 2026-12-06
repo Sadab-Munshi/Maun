@@ -138,3 +138,14 @@ identity key's private half off the phone, and any record of who talked to whom.
 The relay keeps the sender's ID on each queued message while it waits — that is
 the one piece of addressing it cannot do without, and it goes when the message
 does. See [SECURITY.md](SECURITY.md) for what that leaves visible.
+
+### Experimental device outbox (schema 8)
+
+`device_outbox` stores one immutable Signal ciphertext per logical message and
+recipient account/device/identity, with payload and target-set hashes and a
+per-target sent flag. Preparing all rows and advancing their Signal ratchets
+runs in one Room transaction. Rows are kept until all targets have been marked
+sent, then may be deleted; message IDs must never be reused even after cleanup.
+This outbox is not wired to `ChatEngine`. Callers must verify current device
+authorization before preparing and before delivery. The encrypted database
+also protects its ciphertext metadata and hashes at rest.

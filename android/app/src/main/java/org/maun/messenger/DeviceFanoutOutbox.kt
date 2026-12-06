@@ -1,0 +1,87 @@
+package org.maun.messenger
+
+import java.security.MessageDigest
+import org.maun.messenger.crypto.AuthorizedDevice
+import org.maun.messenger.crypto.DeviceSignalSessions
+import org.maun.messenger.crypto.Identity
+import org.maun.messenger.crypto.PeerKeys
+import org.maun.messenger.crypto.SignalStorage
+import org.maun.messenger.crypto.toHex
+import org.maun.messenger.data.DeviceOutboxDao
+import org.maun.messenger.data.DeviceOutboxEntity
+import org.maun.messenger.data.Transactor
+import org.maun.messenger.network.DeviceMailboxApi
+
+/**
+ * Experimental transactional fan-out. This is not connected to the chat engine.
+ * The caller must verify current device authorization, revocation and list
+ * freshness before preparation and again before delivering each queued row.
+ */
+class DeviceFanoutOutbox(
+    private val tx: Transactor,
+    private val outbox: DeviceOutboxDao,
+    private val identity: Identity,
+    private val registrationId: Int,
+    private val storage: SignalStorage,
+) {
+    class Target(val device: AuthorizedDevice, val keys: PeerKeys?)
+
+    /**
+     * Persist all ciphertexts atomically with the ratchets that produced them.
+     * A retry with the same ID must use the same payload and exact target set.
+     * Prekeys are required for a target only if it has no existing session.
+     * Callers must never reuse a message ID, including after completed cleanup.
+     */
+    fun prepare(messageId: String, payload: ByteArray, targets: List<Target>): List<DeviceOutboxEntity> {
+        require(messageId.matches(Regex("[0-9a-f]{32}")))
+        require(payload.isNotEmpty() && payload.size <= MAX_PAYLOAD_BYTES)
+        require(targets.isNotEmpty() && targets.size <= MAX_TARGETS)
+        val content = payload.copyOf()
+        val ordered = targets.sortedWith(compareBy({ it.device.accountId }, { it.device.deviceId }))
+        require(ordered.map { it.device.accountId to it.device.deviceId }.toSet().size == ordered.size)
+        val digest = hash(content)
+        val targetDigest = hash(ordered.joinToString("\n") { "${it.device.accountId}:${it.device.deviceId}:${it.device.identityId}" }.toByteArray(Charsets.US_ASCII))
+        return tx.inTransaction {
+            val existing = outbox.forMessage(messageId)
+            if (existing.isNotEmpty()) {
+                require(existing.size == ordered.size && existing.all { it.payloadHash == digest && it.targetsHash == targetDigest }) {
+                    "message id already used with different content or targets"
+                }
+                return@inTransaction existing
+            }
+            for (target in ordered) {
+                val device = target.device
+                val session = DeviceSignalSessions(identity, registrationId, storage, device)
+                if (!session.hasSession()) session.startSession(requireNotNull(target.keys) { "missing device prekeys" })
+                val sealed = session.encrypt(content)
+                require(sealed.body.size <= MAX_CIPHERTEXT_BYTES) { "encrypted message too large" }
+                outbox.insert(DeviceOutboxEntity(messageId, device.accountId, device.deviceId, device.identityId, digest, targetDigest, sealed.kind, sealed.body, false))
+            }
+            outbox.forMessage(messageId)
+        }
+    }
+
+    /** Retain sent rows until every destination succeeds, so retries cannot re-encrypt. */
+    fun markSent(entry: DeviceOutboxEntity): Boolean = tx.inTransaction {
+        outbox.markSent(entry.messageId, entry.accountId, entry.deviceId, entry.identityId) == 1
+    }
+
+    /** Caller must supply the currently authorized, non-revoked target at send time. */
+    suspend fun deliver(entry: DeviceOutboxEntity, current: AuthorizedDevice, mailbox: DeviceMailboxApi): Boolean {
+        require(current.accountId == entry.accountId && current.deviceId == entry.deviceId && current.identityId == entry.identityId)
+        mailbox.send(entry.accountId, entry.deviceId, entry.messageId, entry.kind, entry.cipher)
+        return markSent(entry)
+    }
+
+    fun pending(): List<DeviceOutboxEntity> = tx.inTransaction { outbox.pending() }
+
+    fun deleteCompleted(messageId: String): Int = tx.inTransaction { outbox.deleteCompleted(messageId) }
+
+    private fun hash(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).toHex()
+
+    companion object {
+        const val MAX_TARGETS = 128
+        const val MAX_CIPHERTEXT_BYTES = 8192
+        const val MAX_PAYLOAD_BYTES = 8192
+    }
+}
