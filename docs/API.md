@@ -88,7 +88,8 @@ One socket, one mailbox, one JSON object per frame. `MAX_FRAME_BYTES` is
 | `login` | A signature over the login transcript by the device key. |
 | `echo` | Round-trip check used by the diagnostics and the tests. |
 | `md_challenge`, `md_enroll`, `md_revoke` | Experimental account-socket device enrollment and revocation: get a short-lived challenge, then submit a signed certificate and proofs or an account-signed revocation. Successful revocation closes the matching companion socket. |
-| `md_login` | Experimental companion login using the registered device key and the socket's fresh nonce. Its restricted connection accepts `echo` only; it does not receive the legacy queue or support messaging. See [MULTI_DEVICE_FOUNDATION.md](MULTI_DEVICE_FOUNDATION.md). |
+| `md_devices` | Experimental authenticated, rate-limited discovery (`of` is an account ID). Returns account-signed device certificates and any account-signed revocation proofs, including revoked records. Signatures do not prove freshness or completeness. |
+| `md_login` | Experimental companion login using the registered device key and the socket's fresh nonce. Its restricted connection accepts `echo` and `md_devices`; it does not receive the legacy queue or support messaging. See [MULTI_DEVICE_FOUNDATION.md](MULTI_DEVICE_FOUNDATION.md). |
 | `put_keys`, `put_otks` | Publish the signed pre-key, the Kyber pre-key and a batch of one-time pre-keys. |
 | `get_keys` | Fetch another account's pre-key bundle. |
 | `send` | `{to, kind, body, urgent, quiet}` — one sealed message. `urgent` asks for an immediate wake-up, `quiet` asks for none. |
@@ -112,6 +113,7 @@ One socket, one mailbox, one JSON object per frame. `MAX_FRAME_BYTES` is
 | `verified` | The answer to `verified`. |
 | `ice` | `{servers, ttl}` — call credentials. |
 | `echo` | Round-trip answer. |
+| `md_devices` | Experimental device certificate list and revocation proofs; the requester must verify all records against a trusted account key. |
 | `md_challenge`, `md_enrolled`, `md_revoked` | Experimental challenge and enrollment or revocation success response, each with the request ID. |
 | `md_ready` | The restricted companion connection authenticated; this is not the primary account's `ready` and contains no primary queue or file token. |
 | `failed` | `{id, code}` — a specific request failed. The codes are in `FailureCode` in `protocol.ts`. |

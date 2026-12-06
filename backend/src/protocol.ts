@@ -280,6 +280,7 @@ export type ClientFrame =
   | { t: "md_login"; deviceId: Uint8Array; sig: Uint8Array }
   | { t: "echo"; id: string; body: string }
   | { t: "md_challenge"; id: string }
+  | { t: "md_devices"; id: string; of: string }
   | { t: "md_revoke"; id: string; nonce: Uint8Array; deviceId: Uint8Array; accountSig: Uint8Array }
   | { t: "md_enroll"; id: string; nonce: Uint8Array; deviceId: Uint8Array; deviceType: "phone" | "web" | "desktop" | "bot"; identityKey: Uint8Array; authKey: Uint8Array; accountSig: Uint8Array; identitySig: Uint8Array; authSig: Uint8Array }
   | { t: "put_keys"; id: string; regId: number; spk: SignedKey; kpk: SignedKey }
@@ -325,6 +326,8 @@ export type ClientFrame =
  */
 export type DeviceReport = { hash: string; did: string | null; maker: string; model: string; os: string; app: string | null };
 
+export type WireDevice = { deviceId: string; deviceType: "phone" | "web" | "desktop" | "bot"; identityKey: string; authKey: string; nonce: string; accountSig: string; identitySig: string; authSig: string; revocation: { nonce: string; accountSig: string } | null };
+
 type WireSignedKey = { id: number; key: string; sig: string };
 
 export type ServerFrame =
@@ -358,6 +361,7 @@ export type ServerFrame =
     }
   | { t: "echo"; id: string; body: string; at: number }
   | { t: "md_ready" }
+  | { t: "md_devices"; id: string; of: string; devices: WireDevice[] }
   | { t: "md_challenge"; id: string; nonce: string }
   | { t: "md_enrolled"; id: string }
   | { t: "md_revoked"; id: string }
@@ -503,6 +507,9 @@ export function parseClientFrame(raw: string | ArrayBuffer): ClientFrame | Error
     case "echo":
       if (typeof frame.id !== "string" || typeof frame.body !== "string") return "bad_frame";
       return { t: "echo", id: frame.id, body: frame.body };
+    case "md_devices":
+      if (!isRequestId(frame.id) || typeof frame.of !== "string" || !isMailboxId(frame.of)) return "bad_frame";
+      return { t: "md_devices", id: frame.id, of: frame.of };
     case "md_challenge":
       return isRequestId(frame.id) ? { t: "md_challenge", id: frame.id } : "bad_frame";
     case "md_revoke": {

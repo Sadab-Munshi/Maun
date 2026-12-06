@@ -57,6 +57,40 @@ describe("companion login", () => {
     await hangUp(other);
   });
 
+  it("returns signed device records only to authenticated discovery requests", async () => {
+    const data = await setup();
+    const companionLink = await companion(data);
+    const stranger = await registered();
+    const requester = await login(stranger.identity, stranger.device);
+    requester.sendJson({ t: "md_devices", id: "list", of: data.user.id });
+    const response = await requester.nextJson();
+    expect(response).toMatchObject({ t: "md_devices", id: "list", of: data.user.id, devices: [{ deviceId: toBase64(data.deviceId), deviceType: "phone", revocation: null }] });
+    const record = (response.devices as { identityKey: string; authKey: string; nonce: string; accountSig: string }[])[0]!;
+    const transcript = deviceAuthorizationTranscript(data.user.identity.publicKey, data.deviceId, "phone", fromBase64(record.identityKey, 32)!, fromBase64(record.authKey, 91)!, fromBase64(record.nonce, 32)!);
+    const { verifyIdentitySignature } = await import("../src/crypto/signatures");
+    expect(await verifyIdentitySignature(data.user.identity.publicKey, transcript, fromBase64(record.accountSig, 64)!)).toBe(true);
+    companionLink.sendJson({ t: "md_devices", id: "own", of: data.user.id });
+    expect(await companionLink.nextJson()).toMatchObject({ t: "md_devices", id: "own", devices: [{ deviceId: toBase64(data.deviceId) }] });
+    requester.sendJson({ t: "md_devices", id: "bad", of: "bad" });
+    expect(await requester.nextJson()).toEqual({ t: "error", code: "bad_frame" });
+    data.primary.sendJson({ t: "md_challenge", id: "c2" });
+    const nonce = fromBase64((await data.primary.nextJson()).nonce, 32)!;
+    const revoke = deviceRevocationTranscript(data.user.identity.publicKey, data.deviceId, nonce);
+    data.primary.sendJson({ t: "md_revoke", id: "r", deviceId: toBase64(data.deviceId), nonce: toBase64(nonce), accountSig: toBase64(await data.user.identity.sign(revoke)) });
+    expect(await data.primary.nextJson()).toEqual({ t: "md_revoked", id: "r" });
+    await expectRefused(companionLink, "bad_signature");
+    requester.sendJson({ t: "md_devices", id: "after", of: data.user.id });
+    const after = await requester.nextJson();
+    const proof = (after.devices as { revocation: { nonce: string; accountSig: string } }[])[0]!.revocation;
+    expect(proof.nonce).toBe(toBase64(nonce));
+    expect(await verifyIdentitySignature(data.user.identity.publicKey, revoke, fromBase64(proof.accountSig, 64)!)).toBe(true);
+    const unauthenticated = await connect(data.user.id);
+    unauthenticated.inbox.sendJson({ t: "md_devices", id: "list", of: data.user.id });
+    await expectRefused(unauthenticated.inbox, "not_authenticated");
+    await hangUp(requester);
+    await hangUp(data.primary);
+  });
+
   it("only replaces the same device and leaves the primary connected", async () => {
     const data = await setup();
     const first = await companion(data);

@@ -1122,6 +1122,8 @@ describe("device enrollment on a member relay", () => {
     const loginProof = deviceLoginTranscript(user.identity.publicKey, deviceId, connection.nonce);
     connection.inbox.sendJson({ t: "md_login", deviceId: toBase64(deviceId), sig: toBase64(await auth.sign(loginProof)) });
     expect(await connection.inbox.nextJson()).toEqual({ t: "md_ready" });
+    connection.inbox.sendJson({ t: "md_devices", id: "list", of: user.id });
+    expect(await connection.inbox.nextJson()).toMatchObject({ t: "md_devices", id: "list", of: user.id, devices: [{ deviceId: toBase64(deviceId), revocation: null }] });
     inbox.sendJson({ t: "echo", id: "primary", body: "ok" });
     expect(await inbox.nextJson()).toMatchObject({ t: "echo", id: "primary" });
     await hangUp(connection.inbox);
