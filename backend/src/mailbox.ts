@@ -343,6 +343,25 @@ export class Mailbox extends DurableObject<Env> {
         return;
       }
 
+      case "md_revoke": {
+        const registry = new DeviceRegistry(this.ctx.storage, fromHex(state.m));
+        const result = await registry.revoke(frame.nonce, frame.deviceId, frame.accountSig,
+          () => ws.readyState === WebSocket.OPEN && getState(ws)?.s === "ready" &&
+            sql.exec("SELECT 1 FROM retired WHERE id = 1").toArray().length === 0);
+        if (result === "revoked") {
+          const encoded = toBase64(frame.deviceId);
+          for (const other of this.ctx.getWebSockets()) {
+            const previous = getState(other);
+            if (previous?.s === "companion" && previous.d === encoded) reject(other, "bad_signature");
+          }
+          send(ws, { t: "md_revoked", id: frame.id });
+        } else {
+          const codes = { bad_proof: "device_bad_proof", challenge_invalid: "device_challenge_invalid", not_active: "device_not_active", not_allowed: "device_not_allowed" } as const;
+          send(ws, { t: "failed", id: frame.id, code: codes[result] });
+        }
+        return;
+      }
+
       case "md_enroll": {
         const registry = new DeviceRegistry(this.ctx.storage, fromHex(state.m));
         const result = await registry.enroll(frame.nonce, {

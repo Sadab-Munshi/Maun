@@ -25,6 +25,19 @@ class DeviceEnrollmentApi(private val link: RelayLink) {
         return nonce
     }
 
+    /** Submit an account signature over the revocation transcript and a fresh challenge. */
+    suspend fun revoke(deviceId: ByteArray, challenge: ByteArray, accountSignature: ByteArray) {
+        require(deviceId.size == DeviceAuthorization.DEVICE_ID_BYTES)
+        require(challenge.size == DeviceAuthorization.CHALLENGE_BYTES)
+        require(accountSignature.size == 64)
+        val encoder = Base64.getEncoder()
+        val answer = link.request(JSONObject().put("t", "md_revoke")
+            .put("deviceId", encoder.encodeToString(deviceId))
+            .put("nonce", encoder.encodeToString(challenge))
+            .put("accountSig", encoder.encodeToString(accountSignature)))
+        if (answer.optString("t") != "md_revoked") throw RelayException("Device revocation was not accepted")
+    }
+
     /** A candidate must have been signed by the already trusted account key. */
     suspend fun enroll(accountId: String, certificate: DeviceCertificate) {
         val entry = DeviceCertificate(

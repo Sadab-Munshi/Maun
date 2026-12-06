@@ -105,6 +105,11 @@ class RelayConnectionTest {
         assertEquals(RelayState.Online, companion.settle())
         assertTrue(companion.echo() >= 0)
         assertTrue(link.echo() >= 0)
+        val revokeChallenge = api.challenge()
+        val revoke = DeviceAuthorization.revocationTranscript(phone.identity.publicKey, deviceId, revokeChallenge)
+        api.revoke(deviceId, revokeChallenge, phone.identity.sign(revoke))
+        assertThrows(RelayException::class.java) { runBlocking { api.revoke(deviceId, revokeChallenge, phone.identity.sign(revoke)) } }
+        assertTrue(link.echo() >= 0)
         companion.stop()
         link.stop()
     }

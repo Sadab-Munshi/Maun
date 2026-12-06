@@ -43,8 +43,8 @@ login keys (`md_challenge`, `md_enroll`). Challenges are single-use on a
 successful enrollment. An enrolled device may authenticate a separate restricted
 socket with its login key and a fresh nonce; it receives neither the primary
 queue nor the primary file token and currently supports only an echo. Revoked
-devices are refused on login and checked again on each request. There is no
-user-facing linking, device discovery, network revocation or multi-device
+devices are refused on login and checked again on each request. The account socket can submit a challenge-bound signed revocation; successful revocation closes the matching companion socket and deletes its experimental queue and prekeys. There is no
+user-facing linking, device discovery or multi-device
 messaging yet. Device-list freshness, rollback and a malicious relay remain unresolved. See
 [MULTI_DEVICE_FOUNDATION.md](MULTI_DEVICE_FOUNDATION.md) before using or
 extending this path; it has not received an independent review.

@@ -1,7 +1,6 @@
 import { env, evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { deviceAuthorizationTranscript, deviceLoginTranscript, deviceRevocationTranscript } from "../src/device-authorization";
-import { DeviceRegistry } from "../src/device-registry";
 import { CLOSE_REPLACED, fromBase64, toBase64 } from "../src/protocol";
 import { connect, expectRefused, hangUp, login, makeDevice, makeIdentity, randomBytes, registered, sendMessage } from "./helpers";
 
@@ -82,15 +81,19 @@ describe("companion login", () => {
     attempt.inbox.sendJson({ t: "md_login", deviceId: toBase64(data.deviceId), sig: toBase64(await badKey.sign(transcript)) });
     await expectRefused(attempt.inbox, "bad_signature");
     const live = await companion(data);
-    const stub = env.MAILBOX.get(env.MAILBOX.idFromName(data.user.id));
-    await runInDurableObject(stub, async (_, state) => {
-      const registry = new DeviceRegistry(state.storage, data.user.identity.publicKey);
-      const nonce = registry.issueChallenge()!;
-      const revoke = deviceRevocationTranscript(data.user.identity.publicKey, data.deviceId, nonce);
-      expect(await registry.revoke(nonce, data.deviceId, await data.user.identity.sign(revoke))).toBe("revoked");
-    });
-    live.sendJson({ t: "echo", id: "e", body: "" });
+    live.sendJson({ t: "md_challenge", id: "forbidden" });
+    expect(await live.nextJson()).toEqual({ t: "error", code: "not_authenticated" });
+    data.primary.sendJson({ t: "md_challenge", id: "revoke-challenge" });
+    const nonce = fromBase64((await data.primary.nextJson()).nonce, 32)!;
+    const signedRevoke = deviceRevocationTranscript(data.user.identity.publicKey, data.deviceId, nonce);
+    const frame = { t: "md_revoke", id: "revoke", deviceId: toBase64(data.deviceId), nonce: toBase64(nonce), accountSig: toBase64(await data.user.identity.sign(signedRevoke)) };
+    data.primary.sendJson({ ...frame, accountSig: toBase64(randomBytes(64)) });
+    expect(await data.primary.nextJson()).toEqual({ t: "failed", id: "revoke", code: "device_bad_proof" });
+    data.primary.sendJson(frame);
+    expect(await data.primary.nextJson()).toEqual({ t: "md_revoked", id: "revoke" });
     await expectRefused(live, "bad_signature");
+    data.primary.sendJson(frame);
+    expect(await data.primary.nextJson()).toEqual({ t: "failed", id: "revoke", code: "device_challenge_invalid" });
     const again = await connect(data.user.id);
     const loginMessage = deviceLoginTranscript(data.user.identity.publicKey, data.deviceId, again.nonce);
     again.inbox.sendJson({ t: "md_login", deviceId: toBase64(data.deviceId), sig: toBase64(await data.auth.sign(loginMessage)) });

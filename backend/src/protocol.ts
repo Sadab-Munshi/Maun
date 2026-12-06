@@ -280,6 +280,7 @@ export type ClientFrame =
   | { t: "md_login"; deviceId: Uint8Array; sig: Uint8Array }
   | { t: "echo"; id: string; body: string }
   | { t: "md_challenge"; id: string }
+  | { t: "md_revoke"; id: string; nonce: Uint8Array; deviceId: Uint8Array; accountSig: Uint8Array }
   | { t: "md_enroll"; id: string; nonce: Uint8Array; deviceId: Uint8Array; deviceType: "phone" | "web" | "desktop" | "bot"; identityKey: Uint8Array; authKey: Uint8Array; accountSig: Uint8Array; identitySig: Uint8Array; authSig: Uint8Array }
   | { t: "put_keys"; id: string; regId: number; spk: SignedKey; kpk: SignedKey }
   | { t: "put_otks"; id: string; keys: OneTimeKey[] }
@@ -359,6 +360,7 @@ export type ServerFrame =
   | { t: "md_ready" }
   | { t: "md_challenge"; id: string; nonce: string }
   | { t: "md_enrolled"; id: string }
+  | { t: "md_revoked"; id: string }
   | { t: "saved"; id: string; otks: number }
   | {
       t: "keys";
@@ -391,7 +393,7 @@ export type FailureCode =
   | "self"
   | "unavailable"
   /** Experimental device enrollment was refused or reached a limit. */
-  | "device_limit" | "device_bad_proof" | "device_challenge_invalid" | "device_exists" | "device_not_allowed"
+  | "device_limit" | "device_bad_proof" | "device_challenge_invalid" | "device_exists" | "device_not_allowed" | "device_not_active"
   /** Nobody has that username, or the relay keeps no usernames. */
   | "no_such_user"
   /** This relay has no calls set up. */
@@ -503,6 +505,13 @@ export function parseClientFrame(raw: string | ArrayBuffer): ClientFrame | Error
       return { t: "echo", id: frame.id, body: frame.body };
     case "md_challenge":
       return isRequestId(frame.id) ? { t: "md_challenge", id: frame.id } : "bad_frame";
+    case "md_revoke": {
+      const nonce = fromBase64(frame.nonce, NONCE_BYTES);
+      const deviceId = fromBase64(frame.deviceId, DEVICE_ID_BYTES);
+      const accountSig = fromBase64(frame.accountSig, SIGNATURE_BYTES);
+      if (!isRequestId(frame.id) || !nonce || nonce.length !== NONCE_BYTES || !deviceId || deviceId.length !== DEVICE_ID_BYTES || !accountSig || accountSig.length !== SIGNATURE_BYTES) return "bad_frame";
+      return { t: "md_revoke", id: frame.id, nonce, deviceId, accountSig };
+    }
     case "md_enroll": {
       const nonce = fromBase64(frame.nonce, NONCE_BYTES);
       const deviceId = fromBase64(frame.deviceId, DEVICE_ID_BYTES);

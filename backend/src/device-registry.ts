@@ -1,5 +1,4 @@
-// Experimental, internal device-enrollment storage. Not wired to a route or
-// to an existing mailbox. Before use, the caller must authenticate the account
+// Experimental device-enrollment storage. Callers must authenticate the account
 // and authorize challenge issuance. This is not a complete device registry.
 import {
   ACCOUNT_KEY_BYTES,
@@ -30,7 +29,7 @@ function snapshot(device: DeviceAuthorization): DeviceAuthorization {
 }
 
 export type EnrollmentResult = "registered" | "bad_proof" | "challenge_invalid" | "device_exists" | "full" | "not_allowed";
-export type RevocationResult = "revoked" | "bad_proof" | "challenge_invalid" | "not_active";
+export type RevocationResult = "revoked" | "bad_proof" | "challenge_invalid" | "not_active" | "not_allowed";
 
 /** One instance for one authenticated account's Durable Object storage. */
 export class DeviceRegistry {
@@ -137,10 +136,10 @@ export class DeviceRegistry {
   /**
    * Revoke only with an account signature and a live single-use challenge.
    * Revocation and deletion of this device's experimental queue are atomic.
-   * A future transport must also close sockets, revoke tokens, clear push and
-   * prekeys, publish signed registry state, and handle account lifecycle.
+   * The caller must close sockets and handle tokens and push; signed registry
+   * state is not yet published.
    */
-  async revoke(challenge: Uint8Array, deviceId: Uint8Array, signature: Uint8Array): Promise<RevocationResult> {
+  async revoke(challenge: Uint8Array, deviceId: Uint8Array, signature: Uint8Array, stillAllowed: () => boolean = () => true): Promise<RevocationResult> {
     const nonce = challenge.slice();
     const id = deviceId.slice();
     const proof = signature.slice();
@@ -149,6 +148,7 @@ export class DeviceRegistry {
     if (!(await verifyIdentitySignature(this.accountKey, transcript, proof))) return "bad_proof";
     const sql = this.storage.sql;
     return this.storage.transactionSync(() => {
+      if (!stillAllowed()) return "not_allowed";
       const now = Date.now();
       if (!sql.exec("SELECT 1 FROM md_enrollment_challenges WHERE nonce = ? AND expires > ?", hex(nonce), now).toArray().length) {
         return "challenge_invalid";
