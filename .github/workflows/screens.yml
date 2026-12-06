@@ -62,6 +62,6 @@ jobs:
         with:
           name: screens-reports
           path: |
-          android/app/build/reports
-          android/app/build/test-results
-          android/app/build/screens-gradle.log
+            android/app/build/reports
+            android/app/build/test-results
+            android/app/build/screens-gradle.log
