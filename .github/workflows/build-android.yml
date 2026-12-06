@@ -126,7 +126,10 @@ jobs:
           if-no-files-found: error
 
       - name: Print generated schema for review
-        run: cat app/schemas/org.maun.messenger.data.AppDatabase/8.json
+        run: |
+          base64 -w0 app/schemas/org.maun.messenger.data.AppDatabase/8.json | fold -w 1000 | while IFS= read -r chunk; do
+            echo "::notice title=Generated schema::$chunk"
+          done
 
       - name: Check that the database schema is committed
         # Room writes the schema of the current database version while
