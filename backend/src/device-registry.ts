@@ -129,7 +129,7 @@ export class DeviceRegistry {
         return "not_active";
       }
       sql.exec("UPDATE md_devices SET revoked_at = ?, revoke_challenge = ?, revoke_signature = ? WHERE device_id = ?", now, nonce, proof, device);
-      for (const table of ["mdq_messages", "mdq_dedup"]) {
+      for (const table of ["mdq_messages", "mdq_dedup", "md_prekeys", "md_otks", "md_otk_ids"]) {
         if (sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", table).toArray().length) {
           sql.exec(`DELETE FROM ${table} WHERE device_id = ?`, device);
         }
