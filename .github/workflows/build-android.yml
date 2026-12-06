@@ -127,7 +127,7 @@ jobs:
 
       - name: Print generated schema for review
         run: |
-          base64 -w0 app/schemas/org.maun.messenger.data.AppDatabase/8.json | fold -w 1000 | while IFS= read -r chunk || [ -n "$chunk" ]; do
+          base64 -w0 app/schemas/org.maun.messenger.data.AppDatabase/8.json | fold -w 10000 | while IFS= read -r chunk || [ -n "$chunk" ]; do
             echo "::notice title=Generated schema::$chunk"
           done
 
