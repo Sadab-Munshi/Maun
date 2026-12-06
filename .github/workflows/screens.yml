@@ -51,6 +51,12 @@ jobs:
           echo "Generated $count light/dark × 100%/200% screenshots"
           test "$count" -ge 268
 
+      - name: Summarize failed Gradle output
+        if: failure()
+        run: |
+          echo '### Screenshot build failure (last 100 log lines)' >> "$GITHUB_STEP_SUMMARY"
+          tail -n 100 screens-gradle.log >> "$GITHUB_STEP_SUMMARY"
+
       - uses: actions/upload-artifact@v7
         with:
           name: screens
