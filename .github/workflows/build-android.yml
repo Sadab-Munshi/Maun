@@ -78,7 +78,16 @@ jobs:
       - name: Unit tests
         env:
           MAUN_TEST_RELAY_URL: http://127.0.0.1:8787
-        run: ./gradlew :app:testDebugUnitTest
+        run: ./gradlew :app:testDebugUnitTest 2>&1 | tee "$RUNNER_TEMP/android-tests.log"
+
+      - name: Report test failure details
+        if: failure()
+        run: |
+          if test -f "$RUNNER_TEMP/android-tests.log"; then
+            grep -E '(^e: | FAILED|Exception|What went wrong|Execution failed|error:)' "$RUNNER_TEMP/android-tests.log" | head -30 | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+          fi
 
       - name: Check that the relay tests really ran
         # They skip themselves when no relay is configured. Here one is, so a
