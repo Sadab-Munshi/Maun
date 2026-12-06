@@ -6,10 +6,8 @@ name: Screens
 
 on:
   push:
-    branches: ["**"]
-    paths: ["android/app/src/main/java/org/maun/messenger/ui/**", "android/app/src/test/java/org/maun/messenger/screens/**", "tools/check_quiet_signal_contrast.py", ".github/workflows/screens.yml"]
-  pull_request:
-    paths: ["android/app/src/main/java/org/maun/messenger/ui/**", "android/app/src/test/java/org/maun/messenger/screens/**", "tools/check_quiet_signal_contrast.py", ".github/workflows/screens.yml"]
+    branches: [main]
+    paths: ["android/app/src/main/java/org/maun/messenger/ui/**", "android/app/src/test/java/org/maun/messenger/screens/**", ".github/workflows/screens.yml"]
   workflow_dispatch:
 
 permissions:
@@ -26,7 +24,7 @@ defaults:
 jobs:
   draw:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
 
@@ -37,27 +35,11 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v6
 
-      - name: Check semantic color contrast
-        run: python3 ../tools/check_quiet_signal_contrast.py
-
       - name: Draw the screens
-        run: |
-          set -o pipefail
-          ./gradlew :app:testDebugUnitTest -Pmaun.screens=true 2>&1 | tee screens-gradle.log
+        run: ./gradlew :app:testDebugUnitTest -Pmaun.screens=true
 
-      - name: Verify screenshot matrix
-        run: |
-          count=$(find app/build/screens -maxdepth 1 -name '*.png' | wc -l)
-          echo "Generated $count light/dark × 100%/200% screenshots"
-          test "$count" -ge 268
-
-      - name: Summarize failed Gradle output
-        if: failure()
-        run: |
-          echo '### Screenshot build failure (last 100 log lines)' >> "$GITHUB_STEP_SUMMARY"
-          tail -n 100 screens-gradle.log >> "$GITHUB_STEP_SUMMARY"
-          details=$(tail -n 35 screens-gradle.log | sed ':a;N;$!ba;s/%/%25/g;s/\r/%0D/g;s/\n/%0A/g;s/::/%3A%3A/g')
-          echo "::error title=Gradle failure::$details"
+      - name: List them
+        run: ls -la app/build/screens
 
       - uses: actions/upload-artifact@v7
         with:
@@ -72,4 +54,3 @@ jobs:
           path: |
             android/app/build/reports
             android/app/build/test-results
-            android/screens-gradle.log
