@@ -150,7 +150,7 @@ fun QuietSignalReviewPreview() {
 
 @Composable
 private fun ReviewColumn(dark: Boolean, modifier: Modifier = Modifier) {
-    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.platform.LocalDensity.current.copy(fontScale = 2f)) {
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(androidx.compose.ui.platform.LocalDensity.current.density, 2f)) {
         androidx.compose.material3.MaterialTheme(colorScheme = if (dark) darkColorScheme(
             primary = Color(0xFF83C9A7), onPrimary = Color(0xFF0E1511), background = Color(0xFF0E1511), onBackground = Color(0xFFF0F5F1), surface = Color(0xFF151E18), onSurface = Color(0xFFF0F5F1), surfaceVariant = Color(0xFF24332A), onSurfaceVariant = Color(0xFFB3C0B7), outlineVariant = Color(0xFF2B3931), error = Color(0xFFFFB4AB), onError = Color(0xFF601410)
         ) else lightColorScheme(primary = Color(0xFF2E7058), onPrimary = Color.White, background = Color(0xFFF7F6F1), onBackground = Color(0xFF17211B), surface = Color.White, onSurface = Color(0xFF17211B), surfaceVariant = Color(0xFFE9E6DD), onSurfaceVariant = Color(0xFF5F6B63), outlineVariant = Color(0xFFE0DED5), error = Color(0xFFB3261E), onError = Color.White), content = {

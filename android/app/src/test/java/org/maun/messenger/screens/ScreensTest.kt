@@ -105,7 +105,7 @@ class ScreensTest {
             captureRoboImage("build/screens/${name}--$theme--${scale}pct.png") {
                 val density = androidx.compose.ui.platform.LocalDensity.current
                 androidx.compose.runtime.CompositionLocalProvider(
-                    androidx.compose.ui.platform.LocalDensity provides density.copy(fontScale = fontScale),
+                    androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, fontScale),
                 ) { MaunTheme(darkOverride = dark, content = content) }
             }
         }
