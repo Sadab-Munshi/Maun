@@ -30,6 +30,13 @@ interface MetaDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun put(entry: MetaEntry)
+
+    /** Synchronous variants for use inside a Room transaction on a worker thread. */
+    @Query("SELECT value FROM meta WHERE `key` = :key")
+    fun getInTransaction(key: String): String?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    fun putInTransaction(entry: MetaEntry)
 }
 
 /**

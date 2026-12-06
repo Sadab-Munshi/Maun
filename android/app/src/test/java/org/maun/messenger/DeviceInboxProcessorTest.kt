@@ -62,7 +62,13 @@ class DeviceInboxProcessorTest {
             }
             override fun send(frame: JSONObject) = false
         }
-        val processor: DeviceInboxProcessor
+        lateinit var processor: DeviceInboxProcessor
+        fun newProcessor() = DeviceInboxProcessor(recipient.account.id, recipient.certificate.deviceId, recipient.identity, recipient.registration, recipient.store, recipient.store, recipient.store.meta(),
+            DeviceMailboxApi(link), { account -> if (account == sender.account.id) listOf(DeviceDiscoveryApi.Entry(sender.certificate, false)) else emptyList() },
+            { content ->
+                if (failSave) { failSave = false; throw IllegalStateException("storage failure") }
+                recipient.store.insertMessage(MessageEntity(peer = content.sender, id = content.messageId, outgoing = false, text = content.payload.toString(Charsets.UTF_8), at = 1))
+            })
         init {
             val receiverSession = SignalSessions(recipient.identity, recipient.registration, recipient.store)
             val keys = recipient.store.inTransaction { receiverSession.publishedKeys(1_000).first }
@@ -75,12 +81,7 @@ class DeviceInboxProcessorTest {
             }
             queued = JSONObject().put("seq", 1).put("from", sender.account.id).put("senderDevice", sender.certificate.deviceId)
                 .put("kind", sealed.kind).put("body", Base64.getEncoder().encodeToString(sealed.body)).put("token", token).put("at", 1)
-            processor = DeviceInboxProcessor(recipient.account.id, recipient.certificate.deviceId, recipient.identity, recipient.registration, recipient.store, recipient.store,
-                DeviceMailboxApi(link), { account -> if (account == sender.account.id) listOf(DeviceDiscoveryApi.Entry(sender.certificate, false)) else emptyList() },
-                { content ->
-                    if (failSave) { failSave = false; throw IllegalStateException("storage failure") }
-                    recipient.store.insertMessage(MessageEntity(peer = content.sender, id = content.messageId, outgoing = false, text = content.payload.toString(Charsets.UTF_8), at = 1))
-                })
+            processor = newProcessor()
         }
     }
 
@@ -97,12 +98,24 @@ class DeviceInboxProcessorTest {
     }
 
     @Test
-    fun `lost acknowledgement leaves duplicate queued for reconciliation`() = runBlocking {
+    fun `lost acknowledgement retries exact committed delivery without another save`() = runBlocking {
         val f = Fixture()
         f.failAck = true
         assertThrows(RelayException::class.java) { runBlocking { f.processor.receiveOne() } }
         assertEquals(1, f.recipient.store.messagesWith(f.sender.account.id).size)
+        f.processor = f.newProcessor() // survives processor recreation
+        assertTrue(f.processor.receiveOne())
+        assertEquals(1, f.recipient.store.messagesWith(f.sender.account.id).size)
+        assertEquals(1, f.acknowledgements)
+    }
+
+    @Test
+    fun `different token cannot use a committed delivery receipt`() = runBlocking {
+        val f = Fixture()
+        f.failAck = true
         assertThrows(RelayException::class.java) { runBlocking { f.processor.receiveOne() } }
+        f.queued.put("token", "ab".repeat(16))
+        assertThrows(Exception::class.java) { runBlocking { f.processor.receiveOne() } }
         assertEquals(1, f.recipient.store.messagesWith(f.sender.account.id).size)
         assertEquals(0, f.acknowledgements)
     }
