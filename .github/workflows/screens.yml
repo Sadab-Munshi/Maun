@@ -43,6 +43,7 @@ jobs:
       - name: Report screen failures
         if: failure()
         run: |
+          tail -60 "$RUNNER_TEMP/screens.log" | while IFS= read -r line; do echo "::notice::$line"; done
           grep -E '(^e: | FAILED|Exception|Execution failed|error:)' "$RUNNER_TEMP/screens.log" | head -30 | while IFS= read -r line; do echo "::error::$line"; done
           python3 - <<'PYTEST'
           import glob, xml.etree.ElementTree as ET
