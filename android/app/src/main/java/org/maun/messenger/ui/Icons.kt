@@ -122,6 +122,16 @@ object MaunIcons {
         )
     }
 
+    val CallOutline: ImageVector by lazy {
+        outline("CallOutline", "M5,3h3l1.2,4 -1.8,1.8c1.4,2.9 3.8,5.3 6.8,6.8l1.8,-1.8 4,1.2v3c0,1 -0.8,1.8 -1.8,1.7C10.5,19 4,12.5 3.3,4.8 3.2,3.8 4,3 5,3z")
+    }
+    val VideoOutline: ImageVector by lazy {
+        outline("VideoOutline", "M4,6h12v12H4z M16,10l5,-3v10l-5,-3z")
+    }
+    val CallAdd: ImageVector by lazy {
+        icon("CallAdd", "M6.62,10.79c1.44,2.83 3.76,5.14 6.59,6.59l2.2,-2.2c0.27,-0.27 0.67,-0.36 1.02,-0.24 1.12,0.37 2.33,0.57 3.57,0.57 0.55,0 1,0.45 1,1V20c0,0.55 -0.45,1 -1,1 -9.39,0 -17,-7.61 -17,-17 0,-0.55 0.45,-1 1,-1h3.5c0.55,0 1,0.45 1,1 0,1.25 0.2,2.45 0.57,3.57 0.11,0.35 0.03,0.74 -0.25,1.02z M18,2h2v3h3v2h-3v3h-2V7h-3V5h3z")
+    }
+
     /** Hang up, or refuse a call. */
     val CallEnd: ImageVector by lazy {
         icon(
@@ -409,6 +419,13 @@ object MaunIcons {
             )
             .build()
     }
+
+    private fun outline(name: String, path: String): ImageVector =
+        ImageVector.Builder(name = name, defaultWidth = 24.dp, defaultHeight = 24.dp,
+            viewportWidth = 24f, viewportHeight = 24f)
+            .addPath(pathData = addPathNodes(path), stroke = SolidColor(Color.Black), strokeLineWidth = 1.7f,
+                strokeLineCap = androidx.compose.ui.graphics.StrokeCap.Round,
+                strokeLineJoin = androidx.compose.ui.graphics.StrokeJoin.Round).build()
 
     private fun icon(name: String, path: String, mirrored: Boolean = false): ImageVector =
         ImageVector.Builder(

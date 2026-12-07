@@ -5,6 +5,12 @@ import android.widget.Toast
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -24,6 +31,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -33,6 +42,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
 import org.maun.messenger.AccountState
@@ -252,12 +262,6 @@ fun AppRoot(viewModel: MainViewModel = viewModel()) {
                         ?.removePrefix(VERIFY_PREFIX)
                         ?.let { id -> contacts.firstOrNull { it.id == id } }
                     when {
-                        screen == CALLS -> {
-                            val history by viewModel.callHistory.collectAsStateWithLifecycle()
-                            CallHistoryScreen(history, contacts, badges.keys, onChats = goHome, onCall = viewModel::startCall,
-                                onOpenSettings = { settingsFrom = CALLS; screen = SETTINGS })
-                        }
-
                         screen == MY_CODE -> MyCodeScreen(
                             code = current.code,
                             onBack = goHome,
@@ -518,7 +522,30 @@ fun AppRoot(viewModel: MainViewModel = viewModel()) {
                                 viewModel.refreshBadges()
                                 onPauseOrDispose { }
                             }
-                            HomeScreen(
+                            val history by viewModel.callHistory.collectAsStateWithLifecycle()
+                            val pager = rememberPagerState(initialPage = if (screen == CALLS) 1 else 0, pageCount = { 2 })
+                            val scope = rememberCoroutineScope()
+                            LaunchedEffect(screen) {
+                                val target = if (screen == CALLS) 1 else 0
+                                if (pager.settledPage != target) pager.animateScrollToPage(target, animationSpec = tween(220, easing = FastOutSlowInEasing))
+                            }
+                            LaunchedEffect(pager) {
+                                snapshotFlow { pager.settledPage }.collect { page ->
+                                    if (screen == HOME || screen == CALLS) screen = if (page == 0) HOME else CALLS
+                                }
+                            }
+                            val selectPage: (Int) -> Unit = { page ->
+                                scope.launch { pager.animateScrollToPage(page, animationSpec = tween(220, easing = FastOutSlowInEasing)) }
+                            }
+                            Scaffold(contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                                bottomBar = {
+                                    Box(Modifier.navigationBarsPadding()) {
+                                        HomeDock(callsSelected = pager.currentPage == 1, onChats = { selectPage(0) },
+                                            onCalls = { selectPage(1) }, progress = pager.currentPage + pager.currentPageOffsetFraction)
+                                    }
+                                }) { padding ->
+                                HorizontalPager(state = pager, beyondViewportPageCount = 1, modifier = Modifier.fillMaxSize().padding(padding)) { page ->
+                                    if (page == 0) HomeScreen(
                                 relay = relay,
                                 lists = lists,
                                 delivery = delivery,
@@ -534,8 +561,13 @@ fun AppRoot(viewModel: MainViewModel = viewModel()) {
                                 showHero = privacy.showHero,
                                 verified = badges.keys,
                                 selfId = (account as? AccountState.Present)?.code?.id.orEmpty(),
-                                onOpenCalls = { screen = CALLS },
-                            )
+                                onOpenCalls = { selectPage(1) },
+                                showDock = false,
+                            ) else CallHistoryScreen(history, contacts, badges.keys, onChats = { selectPage(0) },
+                                onCall = viewModel::startCall, onClearHistory = viewModel::clearCallHistory,
+                                onOpenSettings = { settingsFrom = CALLS; screen = SETTINGS }, showDock = false)
+                                }
+                            }
                         }
                     }
                 }

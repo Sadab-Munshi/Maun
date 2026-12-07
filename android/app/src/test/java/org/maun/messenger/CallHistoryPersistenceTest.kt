@@ -37,6 +37,11 @@ class CallHistoryPersistenceTest {
                 assertTrue(CallHistory(reopened.callHistory(), "another-account").observe().first().isEmpty())
                 history.save(record.copy(answered = false, finished = false, durationMillis = 0, result = ""))
                 assertEquals(listOf(record), history.observe().first())
+                val other = CallHistory(reopened.callHistory(), "another-account")
+                other.save(record)
+                history.clear()
+                assertTrue(history.observe().first().isEmpty())
+                assertEquals(listOf(record), other.observe().first())
             } finally { reopened.close() }
         } finally { context.deleteDatabase(name) }
     }

@@ -68,11 +68,12 @@ class ChatListsTest {
     }
 
     @Test
-    fun `tab swipe requires enough distance in the right direction`() {
-        assertTrue(shouldSwitchHomeTab(-90f, 72f, toCalls = true))
-        assertTrue(shouldSwitchHomeTab(90f, 72f, toCalls = false))
-        assertTrue(!shouldSwitchHomeTab(90f, 72f, toCalls = true))
-        assertTrue(!shouldSwitchHomeTab(-20f, 72f, toCalls = true))
+    fun `only consecutive calls of the same peer direction type and status are grouped`() {
+        val base = org.maun.messenger.data.CallRecord("1", "a", incoming = false, video = false, startedAt = 10, answered = true, finished = true)
+        val groups = groupCalls(listOf(base, base.copy(id = "2"), base.copy(id = "3", missed = true),
+            base.copy(id = "4"), base.copy(id = "5", video = true), base.copy(id = "6", peer = "b")))
+        assertEquals(listOf(2, 1, 1, 1, 1), groups.map { it.count })
+        assertEquals(listOf("1", "3", "4", "5", "6"), groups.map { it.record.id })
     }
 
     @Test

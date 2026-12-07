@@ -88,6 +88,7 @@ fun HomeScreen(
     selfId: String = "",
     showHero: Boolean = false,
     onOpenCalls: () -> Unit = {},
+    showDock: Boolean = true,
 ) {
     val dark = isSystemInDarkTheme()
     val canvas = if (dark) Color(0xFF1D1D1A) else Color(0xFFF7F6F1)
@@ -97,8 +98,8 @@ fun HomeScreen(
     val nobody = lists.chats.isEmpty() && lists.requests.isEmpty()
     val unread = (lists.chats + lists.requests).sumOf { it.last?.unread ?: 0 }
     Scaffold(containerColor = canvas, contentWindowInsets = WindowInsets.safeDrawing,
-        bottomBar = { HomeDock(callsSelected = false, onChats = {}, onCalls = onOpenCalls) }) { padding ->
-        BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(padding).homeTabSwipe(toCalls = true, onSwitch = onOpenCalls), contentAlignment = Alignment.TopCenter) {
+        bottomBar = { if (showDock) HomeDock(callsSelected = false, onChats = {}, onCalls = onOpenCalls) }) { padding ->
+        BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
             val heroHeight = (maxHeight * .33f).coerceIn(150.dp, 250.dp)
             Column(modifier = Modifier.widthIn(max = 640.dp).fillMaxSize()) {
                 HomeHeader(showHero, onShowMyCode, onAddContact, onOpenSettings)

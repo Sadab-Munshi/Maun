@@ -44,6 +44,9 @@ interface CallHistoryDao {
     @Query("SELECT value FROM meta WHERE `key` = :key")
     suspend fun read(key: String): String?
 
+    @Query("DELETE FROM meta WHERE substr(`key`, 1, length(:prefix)) = :prefix")
+    suspend fun deleteEntries(prefix: String)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun put(entry: MetaEntry)
 }
@@ -55,6 +58,8 @@ class CallHistory(private val dao: CallHistoryDao, private val account: String) 
     fun observe(): Flow<List<CallRecord>> = dao.observeEntries(prefix).map { entries ->
         entries.mapNotNull { CallRecord.decode(it.value) }.sortedByDescending { it.startedAt }
     }
+
+    suspend fun clear() = dao.deleteEntries(prefix)
 
     /** Do not let a repeated old offer replace a finished call. */
     suspend fun save(record: CallRecord) {

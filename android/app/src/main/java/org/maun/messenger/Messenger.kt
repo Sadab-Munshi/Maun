@@ -271,9 +271,15 @@ class Messenger(context: Context) {
     /** The two sounds Maun makes itself. Freed when the app closes. */
     val sounds = MessageSounds(appContext)
 
-    private val historyEvents = Channel<Pair<String, CallRecord>>(Channel.UNLIMITED)
+    private val historyEvents = Channel<Pair<String, CallRecord?>>(Channel.UNLIMITED)
     private val _callHistory = MutableStateFlow<List<CallRecord>>(emptyList())
     val callHistory: StateFlow<List<CallRecord>> = _callHistory.asStateFlow()
+
+    /** Clears this account's local history in order with incoming call snapshots. */
+    fun clearCallHistory() {
+        val account = (_account.value as? AccountState.Present)?.code?.id ?: return
+        historyEvents.trySend(account to null)
+    }
 
     /** Voice calls. One at a time; see [CallManager]. */
     val calls = CallManager(
@@ -316,7 +322,8 @@ class Messenger(context: Context) {
         scope.launch(Dispatchers.IO) {
             for ((account, record) in historyEvents) {
                 val db = database ?: continue
-                CallHistory(db.callHistory(), account).save(record)
+                val history = CallHistory(db.callHistory(), account)
+                if (record == null) history.clear() else history.save(record)
             }
         }
         // A call needs the connection for as long as it lasts, also behind the lock screen.

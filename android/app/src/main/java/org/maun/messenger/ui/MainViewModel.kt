@@ -76,6 +76,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val relay = messenger.relay
     val contacts = messenger.contacts
     val callHistory = messenger.callHistory
+    fun clearCallHistory() = messenger.clearCallHistory()
     val chats = messenger.chats
     val blocked = messenger.blocked
     val waiting = messenger.waiting
