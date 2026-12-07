@@ -1,14 +1,25 @@
 package org.maun.messenger.ui
 
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -17,8 +28,12 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -27,14 +42,23 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -42,15 +66,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import org.maun.messenger.HomeCover
 import org.maun.messenger.data.ChatSummary
 import org.maun.messenger.data.ContactEntity
 import org.maun.messenger.data.MessageStatus
 import org.maun.messenger.network.RelayState
 
-/**
- * The first screen: the list of conversations. Everything that is not a
- * conversation (the user's code, settings) is one tap away in the top bar.
- */
+/** The chat hub, including a locally chosen cover or the user's profile photo. */
 @Composable
 fun HomeScreen(
     relay: RelayState,
@@ -65,76 +88,161 @@ fun HomeScreen(
     onOpenChat: (String) -> Unit,
     onReconnect: () -> Unit,
     onOpenSettings: () -> Unit,
-    /** IDs the relay says carry Maun's verified tick. */
+    /** IDs carrying the relay administrator's badge, not safety verification. */
     verified: Set<String> = emptySet(),
+    selfId: String = "",
 ) {
+    val dark = isSystemInDarkTheme()
+    val canvas = if (dark) Color(0xFF1D1D1A) else Color(0xFFF7F6F1)
+    var query by rememberSaveable { mutableStateOf("") }
+    var filter by rememberSaveable { mutableStateOf(HomeFilter.ALL) }
+    val visible = remember(lists, query, filter, verified) { filterHomeLists(lists, query, filter, verified) }
     val nobody = lists.chats.isEmpty() && lists.requests.isEmpty()
-    Scaffold(
-        contentWindowInsets = WindowInsets.safeDrawing,
-        floatingActionButton = {
-            // With nobody in the list, the same button stands in the middle of the screen instead.
-            if (!nobody) {
-                ExtendedFloatingActionButton(
-                    onClick = onAddContact,
-                    icon = { Icon(MaunIcons.AddPerson, contentDescription = null) },
-                    text = { Text("Add contact") },
-                )
-            }
-        },
-    ) { padding ->
-        Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
+    val unread = (lists.chats + lists.requests).sumOf { it.last?.unread ?: 0 }
+    Scaffold(containerColor = canvas, contentWindowInsets = WindowInsets.safeDrawing) { padding ->
+        BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
+            val heroHeight = (maxHeight * .33f).coerceIn(150.dp, 250.dp)
             Column(modifier = Modifier.widthIn(max = 640.dp).fillMaxSize()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 20.dp, end = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "Maun",
-                        modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    IconButton(onClick = onShowMyCode) { Icon(MaunIcons.Qr, contentDescription = "My code") }
-                    IconButton(onClick = onOpenSettings) { Icon(MaunIcons.Settings, contentDescription = "Settings") }
-                }
+                HomeHero(selfId, unread, heroHeight, onShowMyCode, onAddContact, onOpenSettings)
                 ConnectionLine(relay, onReconnect)
-
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    // Room for the button that floats over the end of the list.
-                    contentPadding = PaddingValues(bottom = 96.dp),
+                TextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    singleLine = true,
+                    placeholder = { Text("Search chats or contacts") },
+                    leadingIcon = { Icon(MaunIcons.Search, contentDescription = null) },
+                    trailingIcon = if (query.isNotEmpty()) {
+                        { IconButton(onClick = { query = "" }) { Icon(MaunIcons.Close, contentDescription = "Clear search") } }
+                    } else null,
+                    shape = RoundedCornerShape(28.dp),
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = if (dark) Color(0xFF424242) else Color(0xFFF0EEE8),
+                        unfocusedContainerColor = if (dark) Color(0xFF424242) else Color(0xFFF0EEE8),
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                    ),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    // Shown here only while something about background delivery
-                    // needs doing. Once settled it lives in Settings.
+                    val choices = listOf(
+                        HomeFilter.ALL to "All",
+                        HomeFilter.UNREAD to if (unread > 0) "Unread $unread" else "Unread",
+                        HomeFilter.REQUESTS to if (lists.requests.isNotEmpty()) "Requests ${lists.requests.size}" else "Requests",
+                        HomeFilter.VERIFIED to "Verified accounts",
+                    )
+                    choices.forEach { (value, label) ->
+                        FilterChip(
+                            selected = filter == value, onClick = { filter = value }, label = { Text(label) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = if (dark) Color(0xFF272724) else Color.White,
+                                selectedContainerColor = if (dark) Color(0xFF22CE62) else Color(0xFF2E7058),
+                                selectedLabelColor = if (dark) Color(0xFF062C18) else Color.White,
+                            ),
+                        )
+                    }
+                }
+                LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
                     if (delivery.needsAttention) {
                         item(key = "delivery") {
                             Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                                DeliveryCard(
-                                    delivery,
-                                    pushProblem,
-                                    onChoosePushApp,
-                                    onGooglePush,
-                                    onDeliveryChanged,
-                                )
+                                DeliveryCard(delivery, pushProblem, onChoosePushApp, onGooglePush, onDeliveryChanged)
                             }
                         }
                     }
-                    if (lists.requests.isNotEmpty()) {
+                    if (visible.requests.isNotEmpty()) {
                         item(key = "requests") { ListHeading("Message requests") }
-                        items(lists.requests, key = { "r" + it.peer }) { row ->
+                        items(visible.requests, key = { "r" + it.peer }) { row ->
                             ChatRowItem(row, verified = row.peer in verified, onClick = { onOpenChat(row.peer) })
                         }
-                        if (lists.chats.isNotEmpty()) item(key = "chats") { ListHeading("Chats") }
+                        if (visible.chats.isNotEmpty()) item(key = "chats") { ListHeading("Chats") }
                     }
-                    items(lists.chats, key = { "c" + it.peer }) { row ->
+                    items(visible.chats, key = { "c" + it.peer }) { row ->
                         ChatRowItem(row, verified = row.peer in verified, onClick = { onOpenChat(row.peer) })
                     }
-                    if (nobody) {
-                        item(key = "nobody") { NobodyYet(onAddContact = onAddContact, onShowMyCode = onShowMyCode) }
+                    if (nobody && query.isBlank() && filter == HomeFilter.ALL) {
+                        item(key = "nobody") { NobodyYet(onAddContact, onShowMyCode) }
+                    } else if (visible.requests.isEmpty() && visible.chats.isEmpty()) {
+                        item(key = "no-results") {
+                            Text("No chats found", modifier = Modifier.fillMaxWidth().padding(32.dp),
+                                textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun HomeHero(
+    selfId: String,
+    unread: Int,
+    height: androidx.compose.ui.unit.Dp,
+    onShowMyCode: () -> Unit,
+    onAddContact: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val avatarRevision = LocalAvatarRevision.current
+    var coverRevision by remember { mutableStateOf(0) }
+    var picture by remember(selfId) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var menu by remember { mutableStateOf(false) }
+    LaunchedEffect(selfId, avatarRevision, coverRevision) {
+        picture = HomeCover.load(context, selfId)
+    }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null && selfId.isNotEmpty()) scope.launch {
+            if (HomeCover.choose(context, selfId, uri)) coverRevision++
+            else Toast.makeText(context, "That picture could not be read.", Toast.LENGTH_SHORT).show()
+        }
+    }
+    Box(modifier = Modifier.fillMaxWidth().height(height).background(Color(0xFF43534B))) {
+        picture?.let { bitmap ->
+            Image(bitmap = bitmap.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize())
+        }
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x66000000), Color(0x33000000), Color(0xDD101512)))))
+        Row(modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Box {
+                HeroAction(MaunIcons.More, "More options") { menu = true }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text("Choose cover photo") }, enabled = selfId.isNotEmpty(), onClick = {
+                        menu = false
+                        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    })
+                    DropdownMenuItem(text = { Text("Use profile photo") }, enabled = selfId.isNotEmpty(), onClick = {
+                        menu = false
+                        scope.launch {
+                            HomeCover.useProfile(context, selfId)
+                            coverRevision++
+                        }
+                    })
+                    DropdownMenuItem(text = { Text("Settings") }, onClick = { menu = false; onOpenSettings() })
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                HeroAction(MaunIcons.Qr, "Show my code", onShowMyCode)
+                HeroAction(MaunIcons.AddPerson, "Add contact", onAddContact, primary = true)
+            }
+        }
+        Column(modifier = Modifier.align(Alignment.BottomStart).padding(horizontal = 20.dp, vertical = 16.dp)) {
+            Text("Chats", style = MaterialTheme.typography.displaySmall, color = Color.White, fontWeight = FontWeight.Light)
+            Text(if (unread == 0) "Your conversations" else "$unread unread ${if (unread == 1) "message" else "messages"}",
+                style = MaterialTheme.typography.bodyLarge, color = Color.White.copy(alpha = .9f))
+        }
+    }
+}
+
+@Composable
+private fun HeroAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit, primary: Boolean = false) {
+    Surface(shape = CircleShape, color = if (primary) Color.White else Color.White.copy(alpha = .16f)) {
+        IconButton(onClick = onClick, modifier = Modifier.size(48.dp)) {
+            Icon(icon, contentDescription = label, tint = if (primary) Color(0xFF17211B) else Color.White)
         }
     }
 }
@@ -198,8 +306,11 @@ private fun ChatRowItem(row: ChatRow, verified: Boolean, onClick: () -> Unit) {
     val last = row.last
     val unread = last?.unread ?: 0
     val colors = MaterialTheme.colorScheme
+    val dark = isSystemInDarkTheme()
     Row(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 3.dp)
+            .background(if (unread > 0) { if (dark) Color(0xFF2C2C29) else Color(0xFFEEF6F0) } else Color.Transparent, RoundedCornerShape(20.dp))
+            .clickable(onClick = onClick).heightIn(min = 76.dp).padding(horizontal = 12.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

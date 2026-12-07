@@ -30,6 +30,26 @@ data class HomeLists(
     val requests: List<ChatRow> = emptyList(),
 )
 
+/** Filters on the home screen. Verified means the relay administrator badge,
+ * not a safety-number verification. */
+enum class HomeFilter { ALL, UNREAD, REQUESTS, VERIFIED }
+
+/** Search the displayed name, ID and message preview without changing their order. */
+fun filterHomeLists(lists: HomeLists, query: String, filter: HomeFilter, verified: Set<String>): HomeLists {
+    val needle = query.trim()
+    fun matches(row: ChatRow): Boolean = needle.isEmpty() ||
+        row.peer.contains(needle, ignoreCase = true) ||
+        row.contact?.name?.contains(needle, ignoreCase = true) == true ||
+        previewOf(row.last).contains(needle, ignoreCase = true)
+    fun allowed(row: ChatRow, isRequest: Boolean): Boolean = matches(row) && when (filter) {
+        HomeFilter.ALL -> true
+        HomeFilter.UNREAD -> (row.last?.unread ?: 0) > 0
+        HomeFilter.REQUESTS -> isRequest
+        HomeFilter.VERIFIED -> row.peer in verified
+    }
+    return HomeLists(lists.chats.filter { allowed(it, false) }, lists.requests.filter { allowed(it, true) })
+}
+
 /** Sorts contacts and conversations into what the home screen shows. */
 fun homeLists(contacts: List<ContactEntity>, summaries: List<ChatSummary>): HomeLists {
     val byId = contacts.associateBy { it.id }

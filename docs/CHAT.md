@@ -160,3 +160,16 @@ screen Maun was left on.
 
 Nothing from the eight-step plan is left except its report: forwarding covers
 words only, and a forwarded message is not marked as one.
+
+## Chats home
+
+The chats hub has a cover, search and filters for unread chats, requests and
+administrator-verified accounts. Search matches the displayed contact name, ID
+or latest preview. The verified filter refers to the relay administrator's
+account badge, not a safety-number check. Existing request, delivery and
+connection warnings remain visible. The cover defaults to the profile photo (or
+a plain background without one); the menu can select a separate picture kept
+only in the app's private storage on this phone, or return to the profile photo.
+A cover selection is not published to contacts and does not alter the profile
+photo. Visual layout, picker behavior and accessibility still need handset
+verification.

@@ -12,6 +12,11 @@ import androidx.compose.ui.unit.dp
  * on a 24 by 24 grid. They take their colour from where they are used.
  */
 object MaunIcons {
+    /** Search conversations. */
+    val Search: ImageVector by lazy {
+        icon("Search", "M15.5,14h-0.79l-0.28,-0.27A6.5,6.5 0,1 0,14 15.5l0.27,0.28v0.79L20,22l2,-2 -6.5,-6zM10,14a4,4 0,1 1,0 -8 4,4 0,0 1,0 8z")
+    }
+
 
     /** A place on a map: a live location. */
     val Pin: ImageVector by lazy {

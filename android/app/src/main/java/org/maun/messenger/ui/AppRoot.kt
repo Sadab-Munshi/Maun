@@ -517,6 +517,7 @@ fun AppRoot(viewModel: MainViewModel = viewModel()) {
                                 onReconnect = viewModel::reconnect,
                                 onOpenSettings = { screen = SETTINGS },
                                 verified = badges.keys,
+                                selfId = (account as? AccountState.Present)?.code?.id.orEmpty(),
                             )
                         }
                     }

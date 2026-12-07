@@ -50,6 +50,24 @@ class ChatListsTest {
     }
 
     @Test
+    fun `home search and filters preserve requests and distinguish badges from safety checks`() {
+        val asha = contact("a", "Asha")
+        val bala = contact("b", "Bala").copy(verified = false)
+        val lists = HomeLists(
+            chats = listOf(ChatRow("a", asha, summary("a", 3, "Dinner plans").copy(unread = 2)), ChatRow("b", bala, null)),
+            requests = listOf(ChatRow("unknown", null, summary("unknown", 1, "Hello there").copy(unread = 1))),
+        )
+        assertEquals(listOf("a"), filterHomeLists(lists, " dINNer ", HomeFilter.ALL, emptySet()).chats.map { it.peer })
+        assertEquals(listOf("unknown"), filterHomeLists(lists, "hello", HomeFilter.ALL, emptySet()).requests.map { it.peer })
+        assertEquals(listOf("a"), filterHomeLists(lists, "", HomeFilter.UNREAD, emptySet()).chats.map { it.peer })
+        assertEquals(listOf("unknown"), filterHomeLists(lists, "", HomeFilter.REQUESTS, emptySet()).requests.map { it.peer })
+        assertTrue(filterHomeLists(lists, "", HomeFilter.REQUESTS, emptySet()).chats.isEmpty())
+        // A badge is administrator verification, not the contact safety-number flag.
+        assertEquals(listOf("b"), filterHomeLists(lists, "", HomeFilter.VERIFIED, setOf("b")).chats.map { it.peer })
+        assertTrue(filterHomeLists(lists, "no match", HomeFilter.ALL, emptySet()).chats.isEmpty())
+    }
+
+    @Test
     fun `a file's preview says what kind of thing it is`() {
         val record = Attachment(key = "ab".repeat(32), secret = "c2VjcmV0", name = "Lease.pdf", mime = "application/pdf", size = 1000)
         fun preview(file: Attachment) = previewOf(summary("a", 1, text = file.toLocal(), kind = MessageKind.FILE))
