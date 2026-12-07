@@ -209,7 +209,7 @@ private fun HomeHero(
         Row(modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Box {
-                HeroAction(MaunIcons.More, "More options") { menu = true }
+                HeroAction(MaunIcons.More, "More options", onClick = { menu = true })
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text("Choose cover photo") }, enabled = selfId.isNotEmpty(), onClick = {
                         menu = false
