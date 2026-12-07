@@ -98,7 +98,7 @@ fun HomeScreen(
     val unread = (lists.chats + lists.requests).sumOf { it.last?.unread ?: 0 }
     Scaffold(containerColor = canvas, contentWindowInsets = WindowInsets.safeDrawing,
         bottomBar = { HomeDock(callsSelected = false, onChats = {}, onCalls = onOpenCalls) }) { padding ->
-        BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(padding).homeTabSwipe(toCalls = true, onSwitch = onOpenCalls), contentAlignment = Alignment.TopCenter) {
             val heroHeight = (maxHeight * .33f).coerceIn(150.dp, 250.dp)
             Column(modifier = Modifier.widthIn(max = 640.dp).fillMaxSize()) {
                 HomeHeader(showHero, onShowMyCode, onAddContact, onOpenSettings)

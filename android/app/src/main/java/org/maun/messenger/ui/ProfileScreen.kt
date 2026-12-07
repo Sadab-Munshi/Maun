@@ -1,9 +1,20 @@
 package org.maun.messenger.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.widget.Toast
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import java.io.File
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,7 +24,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -24,6 +37,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,6 +65,7 @@ import org.maun.messenger.crypto.Recovery
  * contacts inside ordinary encrypted messages, so they see a new picture
  * without being told anything by the relay.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileScreen(
     code: String,
@@ -58,6 +73,7 @@ fun ProfileScreen(
     memberEmail: String?,
     onPhoto: (android.net.Uri) -> Unit,
     onRemovePhoto: () -> Unit,
+    onCameraPhoto: (android.net.Uri) -> Unit = onPhoto,
     /** The picture chosen here is kept, but has not reached the relay yet. */
     sharingPending: Boolean = false,
     /** Maun's administrators have given this account their tick. */
@@ -72,7 +88,9 @@ fun ProfileScreen(
     onLogOut: () -> Unit = {},
 ) {
     val context = LocalContext.current
-    var hasPhoto by remember(code) { mutableStateOf(Avatars.hasShared(context, Avatars.SELF)) }
+    val avatarRevision = LocalAvatarRevision.current
+    val hasPhoto = remember(code, avatarRevision) { Avatars.hasShared(context, Avatars.SELF) }
+    var choosingPhoto by rememberSaveable { mutableStateOf(false) }
     var confirmingLogOut by remember { mutableStateOf(false) }
     var settingRecovery by remember { mutableStateOf(false) }
     var confirmingRecoveryOff by remember { mutableStateOf(false) }
@@ -88,8 +106,71 @@ fun ProfileScreen(
     val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         AppLock.externalFlow = false
         if (uri != null) {
-            hasPhoto = true
             onPhoto(uri)
+        }
+    }
+
+    var pendingCameraUri by rememberSaveable { mutableStateOf<String?>(null) }
+    val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
+        AppLock.externalFlow = false
+        val uri = pendingCameraUri?.let(Uri::parse)
+        pendingCameraUri = null
+        if (uri != null) {
+            if (taken) onCameraPhoto(uri) else runCatching { context.contentResolver.delete(uri, null, null) }
+        }
+    }
+    fun openCamera() {
+        try {
+            val dir = File(context.cacheDir, "camera").apply { mkdirs() }
+            val file = File.createTempFile("profile_", ".jpg", dir)
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            pendingCameraUri = uri.toString()
+            AppLock.externalFlow = true
+            takePicture.launch(uri)
+        } catch (_: Exception) {
+            AppLock.externalFlow = false
+            pendingCameraUri?.let { runCatching { context.contentResolver.delete(Uri.parse(it), null, null) } }
+            pendingCameraUri = null
+            Toast.makeText(context, "The camera could not be opened on this phone.", Toast.LENGTH_SHORT).show()
+        }
+    }
+    val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) openCamera() else Toast.makeText(context, "Maun needs camera access to take a photo.", Toast.LENGTH_SHORT).show()
+    }
+
+    if (choosingPhoto) {
+        ModalBottomSheet(onDismissRequest = { choosingPhoto = false }) {
+            Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { choosingPhoto = false }) { Icon(MaunIcons.Close, "Close") }
+                    Text("Profile picture", modifier = Modifier.weight(1f), textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.headlineSmall)
+                    if (hasPhoto) IconButton(onClick = { choosingPhoto = false; onRemovePhoto() }) {
+                        Icon(MaunIcons.Delete, "Remove profile photo")
+                    } else Spacer(Modifier.size(48.dp))
+                }
+                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable {
+                    choosingPhoto = false
+                    if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) openCamera()
+                    else askCamera.launch(Manifest.permission.CAMERA)
+                }.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(MaunIcons.Camera, null)
+                    Text("Camera", Modifier.padding(start = 20.dp), style = MaterialTheme.typography.bodyLarge)
+                }
+                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable {
+                    choosingPhoto = false
+                    try {
+                        AppLock.externalFlow = true
+                        pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    } catch (_: Exception) {
+                        AppLock.externalFlow = false
+                        Toast.makeText(context, "Could not open Gallery.", Toast.LENGTH_SHORT).show()
+                    }
+                }.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(MaunIcons.Image, null)
+                    Text("Gallery", Modifier.padding(start = 20.dp), style = MaterialTheme.typography.bodyLarge)
+                }
+            }
         }
     }
 
@@ -99,7 +180,12 @@ fun ProfileScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Avatar(id = Avatars.SELF, name = username ?: "You", size = 104.dp)
+            Box(contentAlignment = Alignment.BottomEnd) {
+                Avatar(id = Avatars.SELF, name = username ?: "You", size = 104.dp)
+                IconButton(onClick = { choosingPhoto = true }, modifier = Modifier.background(MaterialTheme.colorScheme.primary, CircleShape)) {
+                    Icon(MaunIcons.Camera, "Change profile picture", tint = MaterialTheme.colorScheme.onPrimary)
+                }
+            }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -117,33 +203,6 @@ fun ProfileScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Row(
-                modifier = Modifier.padding(top = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Button(onClick = {
-                    try {
-                        AppLock.externalFlow = true
-                        pickPhoto.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                        )
-                    } catch (_: Exception) {
-                        AppLock.externalFlow = false
-                        Toast.makeText(context, "Could not open Gallery.", Toast.LENGTH_SHORT).show()
-                    }
-                }) {
-                    Icon(MaunIcons.Camera, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(if (hasPhoto) "Change photo" else "Add photo")
-                }
-                if (hasPhoto) {
-                    OutlinedButton(onClick = {
-                        hasPhoto = false
-                        onRemovePhoto()
-                    }) { Text("Remove") }
-                }
-            }
             Text(
                 text = when {
                     sharingPending -> "Saved. It goes to the people you talk to as soon as Maun can reach the relay."

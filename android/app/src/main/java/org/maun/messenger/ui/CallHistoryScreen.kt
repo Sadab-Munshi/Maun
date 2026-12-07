@@ -42,6 +42,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -111,7 +112,7 @@ fun CallHistoryScreen(
     Scaffold(containerColor = if (dark) Color(0xFF1D1D1A) else Color(0xFFF7F6F1),
         contentWindowInsets = WindowInsets.safeDrawing,
         bottomBar = { HomeDock(callsSelected = true, onChats = onChats, onCalls = {}) }) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
+        Column(Modifier.fillMaxSize().padding(padding).homeTabSwipe(toCalls = false, onSwitch = onChats)) {
             Row(modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 20.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Text("Calls", color = primary, style = MaterialTheme.typography.headlineSmall,
@@ -152,36 +153,40 @@ fun CallHistoryScreen(
                 Text("Your incoming and outgoing calls will appear here.", color = secondary, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp))
             } else if (filtered.isEmpty()) {
                 Text("No calls found", color = secondary, modifier = Modifier.padding(20.dp))
-            } else LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            } else LazyColumn(modifier = Modifier.weight(1f)) {
                 items(filtered, key = { "${it.peer}:${it.id}" }) { record ->
                     val contact = contacts.firstOrNull { it.id == record.peer }
+                    val name = contact?.name ?: shortId(record.peer)
                     val unsuccessful = callIsUnsuccessful(record)
-                    val directionColor = if (unsuccessful) missedColor else if (record.answered || !record.incoming) {
-                        if (dark) Color(0xFF22CE62) else Color(0xFF2E7058)
-                    } else secondary
+                    val directionColor = if (unsuccessful) missedColor else if (dark) Color(0xFF22CE62) else Color(0xFF2E7058)
                     val start = rememberCallStarter { video -> onCall(record.peer, video) }
-                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
-                        .background(if (dark) Color(0xFF2C2C29) else Color.White, RoundedCornerShape(20.dp)).padding(14.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Avatar(record.peer, contact?.name)
-                            Column(Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(contact?.name ?: shortId(record.peer), color = if (unsuccessful) missedColor else primary,
-                                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                                    VerifiedBadge(record.peer in verified, modifier = Modifier.padding(start = 4.dp), explainable = false)
-                                }
-                                val direction = when { record.missed -> "Missed"; record.incoming -> "Incoming"; else -> "Outgoing" }
-                                Text("$direction · ${if (record.video) "Video" else "Voice"}", color = directionColor,
-                                    style = MaterialTheme.typography.bodyMedium)
-                                Text(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(record.startedAt)),
-                                    color = secondary, style = MaterialTheme.typography.bodySmall)
-                                val result = if (!record.finished) { if (record.answered) "Answered" else "Not completed" }
-                                    else if (record.durationMillis > 0) "${record.result} · ${formatDuration(record.durationMillis)}" else record.result
-                                if (result.isNotEmpty()) Text(result, color = if (unsuccessful) missedColor else secondary, style = MaterialTheme.typography.bodySmall)
+                    val direction = when { record.missed -> "Missed"; record.incoming -> "Incoming"; else -> "Outgoing" }
+                    val result = if (!record.finished) { if (record.answered) "Answered" else "Not completed" }
+                        else if (record.durationMillis > 0) "${record.result} · ${formatDuration(record.durationMillis)}" else record.result
+                    Row(modifier = Modifier.fillMaxWidth().heightIn(min = 76.dp).padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Avatar(record.peer, contact?.name)
+                        Column(Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(name, color = if (unsuccessful) missedColor else primary,
+                                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                                VerifiedBadge(record.peer in verified, modifier = Modifier.padding(start = 4.dp), explainable = false)
                             }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(if (record.incoming) "↙" else "↗", color = directionColor,
+                                    style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(end = 5.dp).clearAndSetSemantics { })
+                                Text("$direction · ${if (record.video) "Video" else "Voice"} · " +
+                                    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(record.startedAt)),
+                                    color = secondary, style = MaterialTheme.typography.bodyMedium)
+                            }
+                            if (result.isNotEmpty()) Text(result, color = if (unsuccessful) missedColor else secondary,
+                                style = MaterialTheme.typography.bodySmall)
                         }
-                        if (contact != null) TextButton(onClick = { start(record.video) }, modifier = Modifier.align(Alignment.End)) { Text("Call back") }
+                        if (contact != null) IconButton(onClick = { start(record.video) }) {
+                            Icon(if (record.video) MaunIcons.Videocam else MaunIcons.Call,
+                                contentDescription = "Call back $name", tint = primary)
+                        }
                     }
                 }
             }

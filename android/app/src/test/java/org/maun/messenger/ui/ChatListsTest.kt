@@ -68,6 +68,14 @@ class ChatListsTest {
     }
 
     @Test
+    fun `tab swipe requires enough distance in the right direction`() {
+        assertTrue(shouldSwitchHomeTab(-90f, 72f, toCalls = true))
+        assertTrue(shouldSwitchHomeTab(90f, 72f, toCalls = false))
+        assertTrue(!shouldSwitchHomeTab(90f, 72f, toCalls = true))
+        assertTrue(!shouldSwitchHomeTab(-20f, 72f, toCalls = true))
+    }
+
+    @Test
     fun `missed and declined calls are unsuccessful`() {
         val call = org.maun.messenger.data.CallRecord("1", "a", incoming = true, video = false, startedAt = 10)
         assertTrue(callIsUnsuccessful(call.copy(missed = true)))

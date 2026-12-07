@@ -385,9 +385,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * picture is shown here at once; it reaches the relay as soon as there is
      * a connection, so no one is asked to wait for one.
      */
-    fun setAvatar(uri: Uri) {
+    fun setAvatar(uri: Uri, deleteAfter: Boolean = false) {
         viewModelScope.launch {
-            val why = messenger.setAvatar(uri)
+            val why = try { messenger.setAvatar(uri) } finally {
+                if (deleteAfter) runCatching { getApplication<Application>().contentResolver.delete(uri, null, null) }
+            }
             if (why != null) attachProblem.value = why
             _avatarPending.value = messenger.avatarAwaitingUpload()
             _avatarRevision.update { it + 1 }

@@ -356,6 +356,7 @@ fun AppRoot(viewModel: MainViewModel = viewModel()) {
                             username = username,
                             memberEmail = memberEmail,
                             onPhoto = { uri -> viewModel.setAvatar(uri) },
+                            onCameraPhoto = { uri -> viewModel.setAvatar(uri, deleteAfter = true) },
                             onRemovePhoto = { viewModel.removeAvatar() },
                             sharingPending = avatarPending,
                             verified = ownVerified,
