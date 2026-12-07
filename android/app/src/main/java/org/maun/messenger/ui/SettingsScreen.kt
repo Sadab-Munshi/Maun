@@ -1,11 +1,19 @@
 package org.maun.messenger.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -22,6 +30,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -37,12 +47,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import org.maun.messenger.Avatars
 import org.maun.messenger.SoundSettings
 import org.maun.messenger.network.RelayState
@@ -124,7 +136,8 @@ fun SettingsScreen(
     onInstallUpdate: (PublishedRelease) -> Unit = {},
     onDismissUpdate: () -> Unit = {},
     onOpenBlocked: () -> Unit,
-    onOpenSetupCheck: () -> Unit,
+    section: String = "",
+    onSectionChange: (String) -> Unit = {},
     onBack: () -> Unit,
 ) {
     var choosingSent by remember { mutableStateOf(false) }
@@ -141,12 +154,17 @@ fun SettingsScreen(
         if (uri != null && selfId.isNotEmpty()) onChooseCover(uri)
     }
 
-    ScreenFrame(title = "Settings", onBack = onBack) {
-        Group("Profile") {
+    BackHandler(enabled = section.isNotEmpty()) { onSectionChange("") }
+    if (section.isEmpty()) {
+        SettingsHub(version, relay, onBack, onSectionChange, onCheckForUpdates = {
+            if (update is UpdateState.Idle) onCheckForUpdates() else showingUpdate = true
+        })
+    } else ScreenFrame(title = section, onBack = { onSectionChange("") }) {
+        if (section == "Account") Group("Profile") {
             ProfileRow(onClick = onOpenProfile)
         }
 
-        Group("Notifications") {
+        if (section == "Notifications & Sounds") Group("Notifications") {
             NotificationsSection(delivery, onChanged = onNotificationsChanged)
             SwitchRow(
                 icon = MaunIcons.Bell,
@@ -164,7 +182,7 @@ fun SettingsScreen(
             )
         }
 
-        Group("Calls") {
+        if (section == "Calls") Group("Calls") {
             if (privacy.lockScreenCallsBlocked) {
                 LinkRow(
                     icon = MaunIcons.Call,
@@ -192,7 +210,7 @@ fun SettingsScreen(
             }
         }
 
-        Group("Chats and media") {
+        if (section == "Chat Settings") Group("Chats") {
             SwitchRow(
                 icon = MaunIcons.Image,
                 title = "Show hero on Chats",
@@ -209,15 +227,8 @@ fun SettingsScreen(
                     text = "Use your current profile photo for the Chats hero.",
                     onClick = onUseProfileCover)
             }
-            SwitchRow(
-                icon = MaunIcons.Download,
-                title = "Save arriving files automatically",
-                text = "Photos and videos go to Gallery, everything else to Download. " +
-                    "Off: you save each one yourself.",
-                checked = privacy.saveIncomingFiles,
-                enabled = true,
-                onChange = onSaveIncomingFiles,
-            )
+            SwitchRow(icon = MaunIcons.Info, title = "Link Previews",
+                text = "Not available yet. Links are not fetched automatically.", checked = false, enabled = false, onChange = {})
             SwitchRow(
                 icon = MaunIcons.Wallpaper,
                 title = "Chat background pattern",
@@ -228,7 +239,19 @@ fun SettingsScreen(
             )
         }
 
-        Group("Message sounds") {
+        if (section == "Data and Storage") Group("Storage") {
+            SwitchRow(
+                icon = MaunIcons.Download,
+                title = "Save arriving files automatically",
+                text = "Photos and videos go to Gallery, everything else to Download. " +
+                    "Off: you save each one yourself.",
+                checked = privacy.saveIncomingFiles,
+                enabled = true,
+                onChange = onSaveIncomingFiles,
+            )
+        }
+
+        if (section == "Notifications & Sounds") Group("Message sounds") {
             ChoiceRow(
                 icon = MaunIcons.Send,
                 title = "Sound when you send",
@@ -246,7 +269,7 @@ fun SettingsScreen(
             )
         }
 
-        Group("Privacy") {
+        if (section == "Privacy & Security") Group("Privacy") {
             SwitchRow(
                 icon = MaunIcons.Lock,
                 title = "App lock",
@@ -266,12 +289,15 @@ fun SettingsScreen(
             )
             SwitchRow(
                 icon = MaunIcons.Shield,
-                title = "Block screenshots",
+                title = "Block screenshots on my device",
                 text = "Keep Maun out of screenshots and screen recordings made on this phone.",
                 checked = privacy.blockScreenshots,
                 enabled = true,
                 onChange = onBlockScreenshots,
             )
+            SwitchRow(icon = MaunIcons.Shield, title = "Block screenshots for other users",
+                text = "Not available yet. Maun cannot enforce screenshot protection on another phone.",
+                checked = false, enabled = false, onChange = {})
             LinkRow(
                 icon = MaunIcons.Block,
                 title = "Blocked people",
@@ -280,55 +306,9 @@ fun SettingsScreen(
             )
         }
 
-        Group("About") {
-            InfoRow(
-                icon = MaunIcons.Info,
-                title = "Maun $version",
-                text = when (relay) {
-                    RelayState.Online -> "Connected."
-                    RelayState.Connecting -> "Connecting…"
-                    RelayState.Offline -> "Not connected."
-                    is RelayState.Retrying -> "Not connected. Trying again…"
-                    is RelayState.Rejected -> "Not connected. ${relay.reason}"
-                    is RelayState.LoginNeeded -> "Not signed in."
-                    RelayState.Banned -> "This account no longer has access."
-                    RelayState.Pending -> "Waiting to be let in."
-                },
-            )
-            LinkRow(
-                icon = MaunIcons.Download,
-                title = "Check for updates",
-                text = when (val state = update) {
-                    UpdateState.Idle -> "Maun $version"
-                    UpdateState.Checking -> "Checking…"
-                    is UpdateState.UpToDate -> "You're up to date."
-                    is UpdateState.Available -> "Maun ${state.release.versionName} is available."
-                    is UpdateState.Downloading -> "Downloading ${state.release.versionName}…"
-                    is UpdateState.ReadyToInstall -> "${state.release.versionName} is ready to install."
-                    is UpdateState.Installing -> "Installing ${state.release.versionName}…"
-                    is UpdateState.Failed -> "Couldn't check. Tap to try again."
-                },
-                onClick = {
-                    when (val state = update) {
-                        // Already answered: show the answer again rather than
-                        // asking GitHub the same question twice.
-                        UpdateState.Idle -> onCheckForUpdates()
-                        else -> showingUpdate = true
-                    }
-                },
-            )
-            LinkRow(
-                icon = MaunIcons.Check,
-                title = "Setup check",
-                text = "Test this phone's encryption, storage and connection.",
-                onClick = onOpenSetupCheck,
-            )
-            LinkRow(
-                icon = MaunIcons.Shield,
-                title = "Privacy",
-                text = "What Maun keeps, and who can see it.",
-                onClick = { privacyNote = true },
-            )
+        if (section == "Privacy & Security") Group("About privacy") {
+            LinkRow(icon = MaunIcons.Shield, title = "How Maun protects your messages",
+                text = "What Maun keeps, and who can see it.", onClick = { privacyNote = true })
         }
     }
 
@@ -384,6 +364,74 @@ fun SettingsScreen(
             onDismiss = { choosingIncoming = false },
             onPreview = onPreviewIncomingSound,
         )
+    }
+}
+
+@Composable
+private fun SettingsHub(version: String, relay: RelayState, onBack: () -> Unit,
+    onSectionChange: (String) -> Unit, onCheckForUpdates: () -> Unit) {
+    val dark = isSystemInDarkTheme()
+    val canvas = if (dark) Color(0xFF1D1D1A) else Color(0xFFF3F4F6)
+    val card = if (dark) Color(0xFF2C2C29) else Color.White
+    val text = if (dark) Color(0xFFF4F6F2) else Color(0xFF171D1A)
+    val secondary = if (dark) Color(0xFFBBC3BC) else Color(0xFF6A7270)
+    Scaffold(containerColor = canvas, contentWindowInsets = WindowInsets.safeDrawing) { padding ->
+        Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
+            Column(Modifier.fillMaxSize().widthIn(max = 560.dp)) {
+                TopBar("Settings", onBack = onBack)
+                Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Surface(shape = RoundedCornerShape(18.dp), color = card, shadowElevation = 2.dp) {
+                        Column(Modifier.padding(vertical = 6.dp)) {
+                            HubRow("Account", "Profile picture, username, Maun ID", MaunIcons.AddPerson, Color(0xFF3976D7), text, secondary) { onSectionChange("Account") }
+                            HubRow("Chat Settings", "Hero photo, background, link previews", MaunIcons.Chat, Color(0xFFE89A2F), text, secondary) { onSectionChange("Chat Settings") }
+                            HubRow("Privacy & Security", "App lock, screenshot protection, blocked people", MaunIcons.Shield, Color(0xFF28A766), text, secondary) { onSectionChange("Privacy & Security") }
+                            HubRow("Notifications & Sounds", "Message alerts, send & receive sounds", MaunIcons.Speaker, Color(0xFFE16360), text, secondary) { onSectionChange("Notifications & Sounds") }
+                            HubRow("Calls", "Lock screen calls, phone call integration", MaunIcons.Call, Color(0xFF18A394), text, secondary) { onSectionChange("Calls") }
+                            HubRow("Data and Storage", "Auto-download media, storage usage", MaunIcons.Download, Color(0xFF446AD8), text, secondary) { onSectionChange("Data and Storage") }
+                        }
+                    }
+                    Surface(shape = RoundedCornerShape(18.dp), color = card, shadowElevation = 2.dp) {
+                        Column(Modifier.padding(vertical = 6.dp)) {
+                            Text("Help", color = Color(0xFF3976D7), style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 4.dp))
+                            HubRow("Ask a Question", "Website link coming soon", MaunIcons.Chat, Color(0xFFE89A2F), text, secondary, enabled = false) {}
+                            HubRow("Maun FAQ", "Website link coming soon", MaunIcons.Info, Color(0xFF3976D7), text, secondary, enabled = false) {}
+                            HubRow("Maun Features", "Website link coming soon", MaunIcons.Info, Color(0xFF8B5CCC), text, secondary, enabled = false) {}
+                            HubRow("Privacy Policy", "Website link coming soon", MaunIcons.Shield, Color(0xFF28A766), text, secondary, enabled = false) {}
+                        }
+                    }
+                    val status = when (relay) {
+                        RelayState.Online -> "Connected"
+                        RelayState.Connecting -> "Connecting…"
+                        RelayState.Pending -> "Waiting for approval"
+                        is RelayState.LoginNeeded -> "Not signed in"
+                        RelayState.Banned -> "Access removed"
+                        else -> "Not connected"
+                    }
+                    Column(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("Maun $version · $status", color = secondary, style = MaterialTheme.typography.bodySmall)
+                        TextButton(onClick = onCheckForUpdates) { Text("Check for updates") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HubRow(title: String, subtitle: String, icon: ImageVector, color: Color, text: Color, secondary: Color,
+    enabled: Boolean = true, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 68.dp).clickable(enabled = enabled, onClick = onClick).padding(horizontal = 16.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Box(Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(color), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = Color.White, modifier = Modifier.size(21.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title, color = text, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, color = secondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (enabled) Icon(MaunIcons.Forward, null, tint = secondary, modifier = Modifier.size(20.dp))
     }
 }
 
@@ -726,7 +774,6 @@ private fun SettingsPreview() {
             onAppLock = {},
             onBlockScreenshots = {},
             onOpenBlocked = {},
-            onOpenSetupCheck = {},
             onBack = {},
         )
     }

@@ -56,7 +56,6 @@ private const val HOME = "home"
 private const val CALLS = "calls"
 private const val MY_CODE = "my-code"
 private const val ADD_CONTACT = "add-contact"
-private const val SETUP_CHECK = "setup-check"
 private const val BLOCKED = "blocked"
 private const val SETTINGS = "settings"
 private const val PROFILE = "profile"
@@ -74,19 +73,16 @@ fun AppRoot(viewModel: MainViewModel = viewModel()) {
     val relay by viewModel.relay.collectAsStateWithLifecycle()
     var screen by rememberSaveable { mutableStateOf(HOME) }
     var settingsFrom by rememberSaveable { mutableStateOf(HOME) }
+    var settingsSection by rememberSaveable { mutableStateOf("") }
     val goHome = { screen = HOME }
-    // A contact's details are reached from their conversation, and lead back
-    // to it. The block list and the setup check are reached from Settings,
-    // except that the setup check can also be opened before there is an account.
+    // Contact details lead back to their conversation; profile and blocked people return to Settings.
     val goBack = {
-        val signedIn = (account as? AccountState.Present)?.registered == true
         screen = when {
             screen.startsWith(VERIFY_PREFIX) -> CONTACT_PREFIX + screen.removePrefix(VERIFY_PREFIX)
             screen.startsWith(CONTACT_PREFIX) -> CHAT_PREFIX + screen.removePrefix(CONTACT_PREFIX)
             screen == BLOCKED -> SETTINGS
             screen == PROFILE -> SETTINGS
             screen == SETTINGS -> settingsFrom
-            screen == SETUP_CHECK && signedIn -> SETTINGS
             else -> HOME
         }
     }
@@ -208,8 +204,6 @@ fun AppRoot(viewModel: MainViewModel = viewModel()) {
                     )
                 }
 
-                screen == SETUP_CHECK -> SelfCheckScreen(onBack = goBack)
-
                 !registered -> {
                     val onboarding by viewModel.onboarding.collectAsStateWithLifecycle()
                     // The relay is built into the app, so a fresh install makes
@@ -237,7 +231,6 @@ fun AppRoot(viewModel: MainViewModel = viewModel()) {
                         relay = relay,
                         onRelayUrlChange = viewModel::onRelayUrlChange,
                         onCreate = viewModel::createAccount,
-                        onOpenSetupCheck = { screen = SETUP_CHECK },
                     )
                 }
 
@@ -350,7 +343,8 @@ fun AppRoot(viewModel: MainViewModel = viewModel()) {
                                 onInstallUpdate = viewModel::installUpdate,
                                 onDismissUpdate = viewModel::dismissUpdate,
                                 onOpenBlocked = { screen = BLOCKED },
-                                onOpenSetupCheck = { screen = SETUP_CHECK },
+                                section = settingsSection,
+                                onSectionChange = { settingsSection = it },
                                 onBack = goBack,
                             )
                         }
@@ -557,7 +551,7 @@ fun AppRoot(viewModel: MainViewModel = viewModel()) {
                                 onAddContact = { screen = ADD_CONTACT },
                                 onOpenChat = { id -> screen = CHAT_PREFIX + id },
                                 onReconnect = viewModel::reconnect,
-                                onOpenSettings = { settingsFrom = HOME; screen = SETTINGS },
+                                onOpenSettings = { settingsSection = ""; settingsFrom = HOME; screen = SETTINGS },
                                 showHero = privacy.showHero,
                                 verified = badges.keys,
                                 selfId = (account as? AccountState.Present)?.code?.id.orEmpty(),
@@ -565,7 +559,7 @@ fun AppRoot(viewModel: MainViewModel = viewModel()) {
                                 showDock = false,
                             ) else CallHistoryScreen(history, contacts, badges.keys, onChats = { selectPage(0) },
                                 onCall = viewModel::startCall, onClearHistory = viewModel::clearCallHistory,
-                                onOpenSettings = { settingsFrom = CALLS; screen = SETTINGS }, showDock = false)
+                                onOpenSettings = { settingsSection = ""; settingsFrom = CALLS; screen = SETTINGS }, showDock = false)
                                 }
                             }
                         }

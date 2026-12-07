@@ -41,7 +41,6 @@ fun OnboardingScreen(
     relay: RelayState,
     onRelayUrlChange: (String) -> Unit,
     onCreate: () -> Unit,
-    onOpenSetupCheck: () -> Unit,
 ) {
     val waitingForRelay = account is AccountState.Present && !account.registered
     val registering = waitingForRelay && (relay is RelayState.Connecting || relay is RelayState.Online)
@@ -120,9 +119,7 @@ fun OnboardingScreen(
             }
         }
 
-        TextButton(onClick = onOpenSetupCheck, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-            Text("Check this phone first")
-        }
+
     }
 }
 
@@ -144,7 +141,6 @@ private fun OnboardingPreview() {
             relay = RelayState.Offline,
             onRelayUrlChange = {},
             onCreate = {},
-            onOpenSetupCheck = {},
         )
     }
 }

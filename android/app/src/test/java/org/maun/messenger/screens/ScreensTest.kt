@@ -242,8 +242,11 @@ class ScreensTest {
     private fun Settings(
         sounds: SoundChoices = SoundChoices(),
         update: UpdateState = UpdateState.Idle,
+        section: String = "",
     ) {
         SettingsScreen(
+            section = section,
+            selfId = asha.id,
             sounds = sounds,
             update = update,
             version = "0.23.0",
@@ -255,7 +258,6 @@ class ScreensTest {
             onAppLock = {},
             onBlockScreenshots = {},
             onOpenBlocked = {},
-            onOpenSetupCheck = {},
             onBack = {},
         )
     }
@@ -708,8 +710,17 @@ class ScreensTest {
     fun settingsAbout() = shoot("settings-about") { Settings() }
 
     @Test
+    @Config(qualifiers = "w320dp-h640dp-night-xhdpi")
+    fun settingsPrivacyNarrowDark() = shoot("settings-privacy-narrow-dark") { Settings(section = "Privacy & Security") }
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-xhdpi")
+    fun settingsChatsNarrow() = shoot("settings-chats-narrow") { Settings(section = "Chat Settings") }
+
+    @Test
     fun settingsSoundsSilent() = shoot("settings-sounds-silent") {
         Settings(
+            section = "Notifications & Sounds",
             sounds = SoundChoices(
                 sent = SoundSettings.SENT_SILENT,
                 incoming = SoundSettings.INCOMING_SILENT,
@@ -720,6 +731,7 @@ class ScreensTest {
     @Test
     fun settingsSoundsPhone() = shoot("settings-sounds-phone") {
         Settings(
+            section = "Notifications & Sounds",
             sounds = SoundChoices(
                 sent = SoundSettings.SENT_MAUN,
                 incoming = SoundSettings.INCOMING_SYSTEM,
