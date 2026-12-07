@@ -1,0 +1,3 @@
+# /download and /releases are served by Pages Functions (see /functions at the
+# repo root), so they are NOT listed here. Only stable aliases remain.
+/source     https://github.com/Sadab-Munshi/Maun                   302
