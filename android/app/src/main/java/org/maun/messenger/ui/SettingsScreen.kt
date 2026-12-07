@@ -301,9 +301,6 @@ fun SettingsScreen(
                 enabled = true,
                 onChange = onBlockScreenshots,
             )
-            SwitchRow(icon = MaunIcons.Shield, title = "Block screenshots for other users",
-                text = "Not available yet. Maun cannot enforce screenshot protection on another phone.",
-                checked = false, enabled = false, onChange = {})
             LinkRow(
                 icon = MaunIcons.Block,
                 title = "Blocked people",
