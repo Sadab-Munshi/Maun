@@ -131,11 +131,11 @@ class ScreensTest {
     }
 
     @Test
-    @Config(qualifiers = "w320dp-h640dp-xhdpi-night")
+    @Config(qualifiers = "w320dp-h640dp-night-xhdpi")
     fun homeNarrowDark() = shoot("home-narrow-dark") { Home() }
 
     @Test
-    @Config(qualifiers = "w320dp-h640dp-xhdpi-night")
+    @Config(qualifiers = "w320dp-h640dp-night-xhdpi")
     fun homeNarrowLargeText() = shoot("home-narrow-large-text") {
         val density = androidx.compose.ui.platform.LocalDensity.current
         androidx.compose.runtime.CompositionLocalProvider(
@@ -144,7 +144,7 @@ class ScreensTest {
     }
 
     @Test
-    @Config(qualifiers = "w320dp-h640dp-xhdpi-night")
+    @Config(qualifiers = "w320dp-h640dp-night-xhdpi")
     fun callHistoryNarrowDark() = shoot("call-history-narrow-dark") {
         org.maun.messenger.ui.CallHistoryScreen(
             records = listOf(org.maun.messenger.data.CallRecord("call", asha.id, incoming = true, video = false,
