@@ -78,7 +78,9 @@ jobs:
       - name: Unit tests
         env:
           MAUN_TEST_RELAY_URL: http://127.0.0.1:8787
-        run: ./gradlew :app:testDebugUnitTest 2>&1 | tee "$RUNNER_TEMP/android-tests.log"
+        run: |
+          set -o pipefail
+          ./gradlew :app:testDebugUnitTest 2>&1 | tee "$RUNNER_TEMP/android-tests.log"
 
       - name: Report test failure details
         if: failure()
