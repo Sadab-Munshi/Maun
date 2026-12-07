@@ -28,6 +28,7 @@ import org.maun.messenger.network.LocationException
 import org.maun.messenger.push.LocationService
 import org.maun.messenger.network.Usernames
 import org.maun.messenger.security.DeviceFingerprint
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -55,6 +56,8 @@ import org.maun.messenger.crypto.DeviceKey
 import org.maun.messenger.crypto.Identity
 import org.maun.messenger.crypto.Recovery
 import org.maun.messenger.crypto.SignalSessions
+import org.maun.messenger.data.CallHistory
+import org.maun.messenger.data.CallRecord
 import org.maun.messenger.data.AccountEntity
 import org.maun.messenger.data.AppDatabase
 import org.maun.messenger.data.BlockedEntity
@@ -268,6 +271,10 @@ class Messenger(context: Context) {
     /** The two sounds Maun makes itself. Freed when the app closes. */
     val sounds = MessageSounds(appContext)
 
+    private val historyEvents = Channel<Pair<String, CallRecord>>(Channel.UNLIMITED)
+    private val _callHistory = MutableStateFlow<List<CallRecord>>(emptyList())
+    val callHistory: StateFlow<List<CallRecord>> = _callHistory.asStateFlow()
+
     /** Voice calls. One at a time; see [CallManager]. */
     val calls = CallManager(
         appContext,
@@ -296,11 +303,22 @@ class Messenger(context: Context) {
                 return true
             }
 
+            override fun history(record: CallRecord) {
+                val account = (_account.value as? AccountState.Present)?.code?.id ?: return
+                historyEvents.trySend(account to record)
+            }
+
             override fun nameOf(peer: String): String = _contacts.value.firstOrNull { it.id == peer }?.name ?: "Maun"
         },
     )
 
     init {
+        scope.launch(Dispatchers.IO) {
+            for ((account, record) in historyEvents) {
+                val db = database ?: continue
+                CallHistory(db.callHistory(), account).save(record)
+            }
+        }
         // A call needs the connection for as long as it lasts, also behind the lock screen.
         scope.launch { calls.state.collect { synchronized(this@Messenger) { connectOrDrop(linger = true) } } }
     }
@@ -461,6 +479,8 @@ class Messenger(context: Context) {
         _awaiting.value = withContext(Dispatchers.IO) { db.meta().get(KEY_AWAITING) == "1" }
         auth = AuthApi(relayUrl)
         val chatScope = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]))
+        _callHistory.value = emptyList()
+        chatScope.launch { CallHistory(db.callHistory(), identity.id).observe().collect { _callHistory.value = it } }
         val chat = ChatEngine(
             selfId = identity.id,
             signal = SignalSessions(identity, registrationId, RoomSignalStorage(db.signal())),

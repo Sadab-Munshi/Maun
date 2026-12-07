@@ -43,6 +43,7 @@ import org.maun.messenger.crypto.SafetyNumber
 import org.maun.messenger.network.RelayState
 
 private const val HOME = "home"
+private const val CALLS = "calls"
 private const val MY_CODE = "my-code"
 private const val ADD_CONTACT = "add-contact"
 private const val SETUP_CHECK = "setup-check"
@@ -249,6 +250,11 @@ fun AppRoot(viewModel: MainViewModel = viewModel()) {
                         ?.removePrefix(VERIFY_PREFIX)
                         ?.let { id -> contacts.firstOrNull { it.id == id } }
                     when {
+                        screen == CALLS -> {
+                            val history by viewModel.callHistory.collectAsStateWithLifecycle()
+                            CallHistoryScreen(history, contacts, badges.keys, onChats = goHome, onCall = viewModel::startCall)
+                        }
+
                         screen == MY_CODE -> MyCodeScreen(
                             code = current.code,
                             onBack = goHome,
@@ -518,6 +524,7 @@ fun AppRoot(viewModel: MainViewModel = viewModel()) {
                                 onOpenSettings = { screen = SETTINGS },
                                 verified = badges.keys,
                                 selfId = (account as? AccountState.Present)?.code?.id.orEmpty(),
+                                onOpenCalls = { screen = CALLS },
                             )
                         }
                     }

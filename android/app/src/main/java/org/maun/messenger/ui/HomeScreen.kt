@@ -6,13 +6,14 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -74,6 +75,7 @@ import org.maun.messenger.data.MessageStatus
 import org.maun.messenger.network.RelayState
 
 /** The chat hub, including a locally chosen cover or the user's profile photo. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
     relay: RelayState,
@@ -91,6 +93,7 @@ fun HomeScreen(
     /** IDs carrying the relay administrator's badge, not safety verification. */
     verified: Set<String> = emptySet(),
     selfId: String = "",
+    onOpenCalls: () -> Unit = {},
 ) {
     val dark = isSystemInDarkTheme()
     val canvas = if (dark) Color(0xFF1D1D1A) else Color(0xFFF7F6F1)
@@ -99,7 +102,8 @@ fun HomeScreen(
     val visible = remember(lists, query, filter, verified) { filterHomeLists(lists, query, filter, verified) }
     val nobody = lists.chats.isEmpty() && lists.requests.isEmpty()
     val unread = (lists.chats + lists.requests).sumOf { it.last?.unread ?: 0 }
-    Scaffold(containerColor = canvas, contentWindowInsets = WindowInsets.safeDrawing) { padding ->
+    Scaffold(containerColor = canvas, contentWindowInsets = WindowInsets.safeDrawing,
+        bottomBar = { HomeDock(callsSelected = false, onChats = {}, onCalls = onOpenCalls) }) { padding ->
         BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
             val heroHeight = (maxHeight * .33f).coerceIn(150.dp, 250.dp)
             Column(modifier = Modifier.widthIn(max = 640.dp).fillMaxSize()) {
@@ -108,7 +112,8 @@ fun HomeScreen(
                 TextField(
                     value = query,
                     onValueChange = { query = it },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+                        .border(1.dp, if (dark) Color(0xFF747C74) else Color(0xFFD0D4CD), RoundedCornerShape(28.dp)),
                     singleLine = true,
                     placeholder = { Text("Search chats or contacts") },
                     leadingIcon = { Icon(MaunIcons.Search, contentDescription = null) },
@@ -117,29 +122,35 @@ fun HomeScreen(
                     } else null,
                     shape = RoundedCornerShape(28.dp),
                     colors = TextFieldDefaults.colors(
-                        focusedContainerColor = if (dark) Color(0xFF424242) else Color(0xFFF0EEE8),
-                        unfocusedContainerColor = if (dark) Color(0xFF424242) else Color(0xFFF0EEE8),
+                        focusedContainerColor = if (dark) Color(0xFF383E39) else Color(0xFFF0EEE8),
+                        unfocusedContainerColor = if (dark) Color(0xFF383E39) else Color(0xFFF0EEE8),
+                        focusedTextColor = if (dark) Color(0xFFF3F5F1) else Color(0xFF17211B),
+                        unfocusedTextColor = if (dark) Color(0xFFF3F5F1) else Color(0xFF17211B),
+                        focusedPlaceholderColor = if (dark) Color(0xFFDBE1DB) else Color(0xFF5F6B63),
+                        unfocusedPlaceholderColor = if (dark) Color(0xFFDBE1DB) else Color(0xFF5F6B63),
+                        focusedLeadingIconColor = if (dark) Color(0xFFF3F5F1) else Color(0xFF17211B),
+                        unfocusedLeadingIconColor = if (dark) Color(0xFFF3F5F1) else Color(0xFF17211B),
                         focusedIndicatorColor = Color.Transparent,
                         unfocusedIndicatorColor = Color.Transparent,
                     ),
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     val choices = listOf(
                         HomeFilter.ALL to "All",
                         HomeFilter.UNREAD to if (unread > 0) "Unread $unread" else "Unread",
                         HomeFilter.REQUESTS to if (lists.requests.isNotEmpty()) "Requests ${lists.requests.size}" else "Requests",
-                        HomeFilter.VERIFIED to "Verified accounts",
+                        HomeFilter.VERIFIED to "Verified",
                     )
                     choices.forEach { (value, label) ->
                         FilterChip(
                             selected = filter == value, onClick = { filter = value }, label = { Text(label) },
                             colors = FilterChipDefaults.filterChipColors(
                                 containerColor = if (dark) Color(0xFF272724) else Color.White,
-                                selectedContainerColor = if (dark) Color(0xFF22CE62) else Color(0xFF2E7058),
-                                selectedLabelColor = if (dark) Color(0xFF062C18) else Color.White,
+                                selectedContainerColor = if (dark) Color(0xFF22CE62) else Color(0xFFDDF9D4),
+                                selectedLabelColor = if (dark) Color(0xFF062C18) else Color(0xFF17211B),
                             ),
                         )
                     }
@@ -307,6 +318,7 @@ private fun ChatRowItem(row: ChatRow, verified: Boolean, onClick: () -> Unit) {
     val unread = last?.unread ?: 0
     val colors = MaterialTheme.colorScheme
     val dark = isSystemInDarkTheme()
+    val accent = if (dark) Color(0xFF22CE62) else colors.primary
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 3.dp)
             .background(if (unread > 0) { if (dark) Color(0xFF2C2C29) else Color(0xFFEEF6F0) } else Color.Transparent, RoundedCornerShape(20.dp))
@@ -341,7 +353,7 @@ private fun ChatRowItem(row: ChatRow, verified: Boolean, onClick: () -> Unit) {
                     Text(
                         text = formatListTime(last.at),
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (unread > 0) colors.primary else colors.onSurfaceVariant,
+                        color = if (unread > 0) accent else if (dark) Color(0xFFBFC7BF) else colors.onSurfaceVariant,
                         fontWeight = if (unread > 0) FontWeight.Bold else null,
                     )
                 }
@@ -360,11 +372,11 @@ private fun ChatRowItem(row: ChatRow, verified: Boolean, onClick: () -> Unit) {
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (unread > 0) {
-                    Surface(shape = CircleShape, color = colors.primary) {
+                    Surface(shape = CircleShape, color = accent) {
                         Text(
                             text = if (unread > 99) "99+" else unread.toString(),
                             style = MaterialTheme.typography.labelMedium,
-                            color = colors.onPrimary,
+                            color = if (dark) Color(0xFF062C18) else colors.onPrimary,
                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp),
                         )
                     }

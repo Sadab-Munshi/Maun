@@ -128,6 +128,8 @@ abstract class AppDatabase : RoomDatabase(), Transactor {
 
     abstract fun meta(): MetaDao
 
+    abstract fun callHistory(): CallHistoryDao
+
     abstract fun account(): AccountDao
 
     abstract fun contacts(): ContactDao
