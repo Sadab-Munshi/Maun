@@ -572,6 +572,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             saveIncomingFiles = MediaSaver.saveIncomingFilesEnabled(context),
             chatPattern = MediaSaver.chatPatternEnabled(context),
             showHero = HomeCover.isHeroEnabled(context),
+            linkPreviews = settings.getBoolean("link_previews", false),
         )
     }
 
@@ -592,6 +593,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             HomeCover.useProfile(getApplication(), accountId)
             _avatarRevision.update { it + 1 }
         }
+    }
+
+    fun setLinkPreviews(on: Boolean) {
+        settings.edit { putBoolean("link_previews", on) }
+        refreshPrivacy()
     }
 
     fun setShowHero(on: Boolean) {

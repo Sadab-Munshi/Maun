@@ -1,5 +1,8 @@
 package org.maun.messenger.ui
 
+import android.net.Uri
+import android.widget.Toast
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -83,6 +86,7 @@ data class PrivacyUi(
     val chatPattern: Boolean = true,
     /** Whether the Chats screen shows the optional photo cover. */
     val showHero: Boolean = false,
+    val linkPreviews: Boolean = false,
 )
 
 /** Which sounds Maun makes, as the settings screen shows them. */
@@ -122,6 +126,7 @@ fun SettingsScreen(
     onSaveIncomingFiles: (Boolean) -> Unit = {},
     onChatPattern: (Boolean) -> Unit = {},
     onShowHero: (Boolean) -> Unit = {},
+    onLinkPreviews: (Boolean) -> Unit = {},
     selfId: String = "",
     onChooseCover: (android.net.Uri) -> Unit = {},
     onUseProfileCover: () -> Unit = {},
@@ -228,7 +233,8 @@ fun SettingsScreen(
                     onClick = onUseProfileCover)
             }
             SwitchRow(icon = MaunIcons.Info, title = "Link Previews",
-                text = "Not available yet. Links are not fetched automatically.", checked = false, enabled = false, onChange = {})
+                text = "Fetch previews from websites when links appear in chats. Sites can see your IP address and the requested URL.",
+                checked = privacy.linkPreviews, enabled = true, onChange = onLinkPreviews)
             SwitchRow(
                 icon = MaunIcons.Wallpaper,
                 title = "Chat background pattern",
@@ -370,6 +376,15 @@ fun SettingsScreen(
 @Composable
 private fun SettingsHub(version: String, relay: RelayState, onBack: () -> Unit,
     onSectionChange: (String) -> Unit, onCheckForUpdates: () -> Unit) {
+    val context = LocalContext.current
+    fun openHelp(path: String) {
+        val url = "https://maun.sadab.int.yt/$path"
+        try {
+            CustomTabsIntent.Builder().build().launchUrl(context, Uri.parse(url))
+        } catch (_: Exception) {
+            if (!openWebLink(context, url)) Toast.makeText(context, "No browser is available.", Toast.LENGTH_SHORT).show()
+        }
+    }
     val dark = isSystemInDarkTheme()
     val canvas = if (dark) Color(0xFF1D1D1A) else Color(0xFFF3F4F6)
     val card = if (dark) Color(0xFF2C2C29) else Color.White
@@ -395,10 +410,10 @@ private fun SettingsHub(version: String, relay: RelayState, onBack: () -> Unit,
                         Column(Modifier.padding(vertical = 6.dp)) {
                             Text("Help", color = Color(0xFF3976D7), style = MaterialTheme.typography.labelLarge,
                                 modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 4.dp))
-                            HubRow("Ask a Question", "Website link coming soon", MaunIcons.Chat, Color(0xFFE89A2F), text, secondary, enabled = false) {}
-                            HubRow("Maun FAQ", "Website link coming soon", MaunIcons.Info, Color(0xFF3976D7), text, secondary, enabled = false) {}
-                            HubRow("Maun Features", "Website link coming soon", MaunIcons.Info, Color(0xFF8B5CCC), text, secondary, enabled = false) {}
-                            HubRow("Privacy Policy", "Website link coming soon", MaunIcons.Shield, Color(0xFF28A766), text, secondary, enabled = false) {}
+                            HubRow("Ask a Question", "Open on the Maun website", MaunIcons.Chat, Color(0xFFE89A2F), text, secondary) { openHelp("ask") }
+                            HubRow("Maun FAQ", "Open on the Maun website", MaunIcons.Info, Color(0xFF3976D7), text, secondary) { openHelp("faq") }
+                            HubRow("Maun Features", "Open on the Maun website", MaunIcons.Info, Color(0xFF8B5CCC), text, secondary) { openHelp("features") }
+                            HubRow("Privacy Policy", "Open on the Maun website", MaunIcons.Shield, Color(0xFF28A766), text, secondary) { openHelp("privacy") }
                         }
                     }
                     val status = when (relay) {

@@ -184,6 +184,7 @@ fun ChatScreen(
     contactUsername: String? = null,
     /** Show the soft subtle pattern behind the chat (off = solid background). */
     chatPattern: Boolean = true,
+    linkPreviews: Boolean = false,
     /** The relay says this account carries Maun's administrators' tick. */
     peerVerified: Boolean = false,
     /** What each message carries, by message ID: an emoji from each side. */
@@ -504,6 +505,7 @@ fun ChatScreen(
                                             } else {
                                                 MessageRow(
                                                     item = item,
+                                                    linkPreviews = linkPreviews,
                                                     online = relay == RelayState.Online,
                                                     stuck = waiting != null,
                                                     selected = item.message.seq in selection,
@@ -1281,6 +1283,7 @@ private fun Pill(text: String, locked: Boolean = false) {
 @Composable
 private fun MessageRow(
     item: MessageItem,
+    linkPreviews: Boolean = false,
     online: Boolean,
     stuck: Boolean,
     /** This message is part of the selection. */
@@ -1462,6 +1465,7 @@ private fun MessageRow(
                             // under it: the bubble's slot draws one over the
                             // other, so both need a column of their own.
                             if (quoted != null) InBubbleQuote(quoted = quoted, outgoing = outgoing)
+                            if (linkPreviews) LinkPreviewCard(message.text)
                             InlineMessageBubble(
                                 text = linked,
                                 textColor = text,
@@ -1527,6 +1531,32 @@ private fun MessageRow(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun LinkPreviewCard(message: String) {
+    val context = LocalContext.current
+    val url = remember(message) { findWebLinks(message).firstOrNull()?.url }
+    var preview by remember(url) { mutableStateOf<LinkPreview?>(null) }
+    LaunchedEffect(url) { preview = url?.let { LinkPreviews.get(it) } }
+    val data = preview ?: return
+    Column(Modifier.widthIn(max = 260.dp).padding(start = 7.dp, end = 7.dp, top = 7.dp)
+        .clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest)
+        .clickable { if (url != null) openWebLink(context, url) }) {
+        data.image?.let { bitmap ->
+            androidx.compose.foundation.Image(bitmap.asImageBitmap(), contentDescription = null,
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier.fillMaxWidth().heightIn(max = 110.dp))
+        }
+        Column(Modifier.padding(9.dp)) {
+            Text(data.domain, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (data.title.isNotBlank()) Text(data.title, style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (data.description.isNotBlank()) Text(data.description, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }

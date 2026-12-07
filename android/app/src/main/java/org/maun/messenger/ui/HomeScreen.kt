@@ -1,5 +1,9 @@
 package org.maun.messenger.ui
 
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -39,8 +43,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.setValue
@@ -105,30 +107,28 @@ fun HomeScreen(
                 HomeHeader(showHero, onShowMyCode, onAddContact, onOpenSettings)
                 if (showHero) HomeHero(selfId, unread, heroHeight)
                 ConnectionLine(relay, onReconnect)
-                TextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
-                        .border(1.dp, if (dark) Color(0xFF747C74) else Color(0xFFD0D4CD), RoundedCornerShape(28.dp)),
-                    singleLine = true,
-                    placeholder = { Text("Search chats or contacts") },
-                    leadingIcon = { Icon(MaunIcons.Search, contentDescription = null) },
-                    trailingIcon = if (query.isNotEmpty()) {
-                        { IconButton(onClick = { query = "" }) { Icon(MaunIcons.Close, contentDescription = "Clear search") } }
-                    } else null,
-                    shape = RoundedCornerShape(28.dp),
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = if (dark) Color(0xFF383E39) else Color(0xFFF0EEE8),
-                        unfocusedContainerColor = if (dark) Color(0xFF383E39) else Color(0xFFF0EEE8),
-                        focusedTextColor = if (dark) Color(0xFFF3F5F1) else Color(0xFF17211B),
-                        unfocusedTextColor = if (dark) Color(0xFFF3F5F1) else Color(0xFF17211B),
-                        focusedPlaceholderColor = if (dark) Color(0xFFDBE1DB) else Color(0xFF5F6B63),
-                        unfocusedPlaceholderColor = if (dark) Color(0xFFDBE1DB) else Color(0xFF5F6B63),
-                        focusedLeadingIconColor = if (dark) Color(0xFFF3F5F1) else Color(0xFF17211B),
-                        unfocusedLeadingIconColor = if (dark) Color(0xFFF3F5F1) else Color(0xFF17211B),
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                    ),
+                BasicTextField(
+                    value = query, onValueChange = { query = it }, singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = if (dark) Color(0xFFF4F6F2) else Color(0xFF17211B)),
+                    cursorBrush = SolidColor(if (dark) Color(0xFF22CE62) else Color(0xFF2E7058)),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp)
+                        .semantics { contentDescription = "Search chats or contacts" },
+                    decorationBox = { inner ->
+                        Row(Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                            .background(if (dark) Color(0xFF383E39) else Color(0xFFF0EEE8), RoundedCornerShape(24.dp))
+                            .border(1.dp, if (dark) Color(0xFF747C74) else Color(0xFFD0D4CD), RoundedCornerShape(24.dp))
+                            .padding(start = 14.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(MaunIcons.Search, null, tint = if (dark) Color(0xFFF4F6F2) else Color(0xFF46534B), modifier = Modifier.size(20.dp))
+                            Box(Modifier.weight(1f).padding(start = 10.dp, top = 9.dp, bottom = 9.dp)) {
+                                if (query.isEmpty()) Text("Search chats or contacts", style = MaterialTheme.typography.bodyLarge,
+                                    color = if (dark) Color(0xFFDBE1DB) else Color(0xFF5F6B63), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                inner()
+                            }
+                            if (query.isNotEmpty()) IconButton(onClick = { query = "" }, modifier = Modifier.size(48.dp)) {
+                                Icon(MaunIcons.Close, "Clear search", tint = if (dark) Color(0xFFF4F6F2) else Color(0xFF17211B))
+                            }
+                        }
+                    },
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
@@ -142,10 +142,10 @@ fun HomeScreen(
                     choices.forEach { (value, label) ->
                         FilterChip(
                             selected = filter == value, onClick = { filter = value }, label = { Text(label, fontWeight = FontWeight.Normal) },
-                            border = androidx.compose.foundation.BorderStroke(1.dp, if (dark) Color(0xFF777B75) else Color(0xFF747A73)),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, if (dark) Color(0xFF555D55) else Color(0xFFD0D4CD)),
                             colors = FilterChipDefaults.filterChipColors(
                                 containerColor = if (dark) Color(0xFF272724) else Color(0xFFF7F6F1),
-                                selectedContainerColor = if (dark) Color(0xFF272724) else Color(0xFFF7F6F1),
+                                selectedContainerColor = if (dark) Color(0xFF34483A) else Color(0xFFDDF2E3),
                                 labelColor = if (dark) Color(0xFFD1D7D0) else Color(0xFF46534B),
                                 selectedLabelColor = if (dark) Color(0xFF22CE62) else Color(0xFF2E7058),
                             ),
