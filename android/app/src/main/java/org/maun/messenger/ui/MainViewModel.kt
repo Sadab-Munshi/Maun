@@ -577,6 +577,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         refreshPrivacy()
     }
 
+    fun chooseHomeCover(accountId: String, uri: Uri) {
+        viewModelScope.launch {
+            if (HomeCover.choose(getApplication(), accountId, uri)) _avatarRevision.update { it + 1 }
+            else attachProblem.value = "That picture could not be read."
+        }
+    }
+
+    fun useProfileHomeCover(accountId: String) {
+        viewModelScope.launch {
+            HomeCover.useProfile(getApplication(), accountId)
+            _avatarRevision.update { it + 1 }
+        }
+    }
+
     fun setShowHero(on: Boolean) {
         HomeCover.setHeroEnabled(getApplication(), on)
         refreshPrivacy()

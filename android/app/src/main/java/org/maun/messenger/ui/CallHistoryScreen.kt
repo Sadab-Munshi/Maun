@@ -77,6 +77,9 @@ private fun DockItem(label: String, icon: androidx.compose.ui.graphics.vector.Im
     }
 }
 
+internal fun callIsUnsuccessful(record: CallRecord): Boolean =
+    record.missed || record.result.contains("declined", ignoreCase = true)
+
 /** Filter locally; searching never sends the query or call history to the relay. */
 fun filterCallHistory(records: List<CallRecord>, contacts: List<ContactEntity>, query: String): List<CallRecord> {
     val needle = query.trim()
@@ -152,6 +155,10 @@ fun CallHistoryScreen(
             } else LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(filtered, key = { "${it.peer}:${it.id}" }) { record ->
                     val contact = contacts.firstOrNull { it.id == record.peer }
+                    val unsuccessful = callIsUnsuccessful(record)
+                    val directionColor = if (unsuccessful) missedColor else if (record.answered || !record.incoming) {
+                        if (dark) Color(0xFF22CE62) else Color(0xFF2E7058)
+                    } else secondary
                     val start = rememberCallStarter { video -> onCall(record.peer, video) }
                     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
                         .background(if (dark) Color(0xFF2C2C29) else Color.White, RoundedCornerShape(20.dp)).padding(14.dp)) {
@@ -159,19 +166,19 @@ fun CallHistoryScreen(
                             Avatar(record.peer, contact?.name)
                             Column(Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(contact?.name ?: shortId(record.peer), color = if (record.missed) missedColor else primary,
+                                    Text(contact?.name ?: shortId(record.peer), color = if (unsuccessful) missedColor else primary,
                                         style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
                                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                                     VerifiedBadge(record.peer in verified, modifier = Modifier.padding(start = 4.dp), explainable = false)
                                 }
                                 val direction = when { record.missed -> "Missed"; record.incoming -> "Incoming"; else -> "Outgoing" }
-                                Text("$direction · ${if (record.video) "Video" else "Voice"}", color = if (record.missed) missedColor else secondary,
+                                Text("$direction · ${if (record.video) "Video" else "Voice"}", color = directionColor,
                                     style = MaterialTheme.typography.bodyMedium)
                                 Text(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(record.startedAt)),
                                     color = secondary, style = MaterialTheme.typography.bodySmall)
                                 val result = if (!record.finished) { if (record.answered) "Answered" else "Not completed" }
                                     else if (record.durationMillis > 0) "${record.result} · ${formatDuration(record.durationMillis)}" else record.result
-                                if (result.isNotEmpty()) Text(result, color = secondary, style = MaterialTheme.typography.bodySmall)
+                                if (result.isNotEmpty()) Text(result, color = if (unsuccessful) missedColor else secondary, style = MaterialTheme.typography.bodySmall)
                             }
                         }
                         if (contact != null) TextButton(onClick = { start(record.video) }, modifier = Modifier.align(Alignment.End)) { Text("Call back") }

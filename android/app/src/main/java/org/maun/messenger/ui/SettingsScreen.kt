@@ -1,5 +1,8 @@
 package org.maun.messenger.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -107,6 +110,9 @@ fun SettingsScreen(
     onSaveIncomingFiles: (Boolean) -> Unit = {},
     onChatPattern: (Boolean) -> Unit = {},
     onShowHero: (Boolean) -> Unit = {},
+    selfId: String = "",
+    onChooseCover: (android.net.Uri) -> Unit = {},
+    onUseProfileCover: () -> Unit = {},
     onSentSound: (String) -> Unit = {},
     onIncomingSound: (String) -> Unit = {},
     onPreviewIncomingSound: (String) -> Unit = {},
@@ -131,6 +137,9 @@ fun SettingsScreen(
     }
 
     val context = LocalContext.current
+    val coverPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null && selfId.isNotEmpty()) onChooseCover(uri)
+    }
 
     ScreenFrame(title = "Settings", onBack = onBack) {
         Group("Profile") {
@@ -186,12 +195,20 @@ fun SettingsScreen(
         Group("Chats and media") {
             SwitchRow(
                 icon = MaunIcons.Image,
-                title = "Show hero image",
+                title = "Show hero on Chats",
                 text = "Show your chosen cover or profile photo at the top of Chats.",
                 checked = privacy.showHero,
                 enabled = true,
                 onChange = onShowHero,
             )
+            if (selfId.isNotEmpty()) {
+                LinkRow(icon = MaunIcons.Image, title = "Choose cover photo",
+                    text = "Choose a photo stored only on this device.",
+                    onClick = { coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
+                LinkRow(icon = MaunIcons.Image, title = "Use profile photo",
+                    text = "Use your current profile photo for the Chats hero.",
+                    onClick = onUseProfileCover)
+            }
             SwitchRow(
                 icon = MaunIcons.Download,
                 title = "Save arriving files automatically",

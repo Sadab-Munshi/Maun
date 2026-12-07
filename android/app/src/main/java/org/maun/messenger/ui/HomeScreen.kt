@@ -1,19 +1,15 @@
 package org.maun.messenger.ui
 
-import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -49,7 +45,6 @@ import androidx.compose.runtime.Composable
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
@@ -67,7 +62,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
 import org.maun.messenger.HomeCover
 import org.maun.messenger.data.ChatSummary
 import org.maun.messenger.data.ContactEntity
@@ -75,7 +69,6 @@ import org.maun.messenger.data.MessageStatus
 import org.maun.messenger.network.RelayState
 
 /** The chat hub, including a locally chosen cover or the user's profile photo. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
     relay: RelayState,
@@ -103,14 +96,13 @@ fun HomeScreen(
     val visible = remember(lists, query, filter, verified) { filterHomeLists(lists, query, filter, verified) }
     val nobody = lists.chats.isEmpty() && lists.requests.isEmpty()
     val unread = (lists.chats + lists.requests).sumOf { it.last?.unread ?: 0 }
-    var coverRevision by remember(selfId) { mutableStateOf(0) }
     Scaffold(containerColor = canvas, contentWindowInsets = WindowInsets.safeDrawing,
         bottomBar = { HomeDock(callsSelected = false, onChats = {}, onCalls = onOpenCalls) }) { padding ->
         BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
             val heroHeight = (maxHeight * .33f).coerceIn(150.dp, 250.dp)
             Column(modifier = Modifier.widthIn(max = 640.dp).fillMaxSize()) {
-                HomeHeader(selfId, showHero, onShowMyCode, onAddContact, onOpenSettings, onCoverChanged = { coverRevision++ })
-                if (showHero) HomeHero(selfId, unread, heroHeight, coverRevision)
+                HomeHeader(showHero, onShowMyCode, onAddContact, onOpenSettings)
+                if (showHero) HomeHero(selfId, unread, heroHeight)
                 ConnectionLine(relay, onReconnect)
                 TextField(
                     value = query,
@@ -137,23 +129,24 @@ fun HomeScreen(
                         unfocusedIndicatorColor = Color.Transparent,
                     ),
                 )
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     val choices = listOf(
                         HomeFilter.ALL to "All",
                         HomeFilter.UNREAD to if (unread > 0) "Unread $unread" else "Unread",
                         HomeFilter.REQUESTS to if (lists.requests.isNotEmpty()) "Requests ${lists.requests.size}" else "Requests",
-                        HomeFilter.VERIFIED to "Verified",
                     )
                     choices.forEach { (value, label) ->
                         FilterChip(
-                            selected = filter == value, onClick = { filter = value }, label = { Text(label) },
+                            selected = filter == value, onClick = { filter = value }, label = { Text(label, fontWeight = FontWeight.Normal) },
+                            border = androidx.compose.foundation.BorderStroke(1.dp, if (dark) Color(0xFF777B75) else Color(0xFF747A73)),
                             colors = FilterChipDefaults.filterChipColors(
-                                containerColor = if (dark) Color(0xFF272724) else Color.White,
-                                selectedContainerColor = if (dark) Color(0xFF22CE62) else Color(0xFFDDF9D4),
-                                selectedLabelColor = if (dark) Color(0xFF062C18) else Color(0xFF17211B),
+                                containerColor = if (dark) Color(0xFF272724) else Color(0xFFF7F6F1),
+                                selectedContainerColor = if (dark) Color(0xFF272724) else Color(0xFFF7F6F1),
+                                labelColor = if (dark) Color(0xFFD1D7D0) else Color(0xFF46534B),
+                                selectedLabelColor = if (dark) Color(0xFF22CE62) else Color(0xFF2E7058),
                             ),
                         )
                     }
@@ -191,24 +184,14 @@ fun HomeScreen(
 
 @Composable
 private fun HomeHeader(
-    selfId: String,
     showHero: Boolean,
     onShowMyCode: () -> Unit,
     onAddContact: () -> Unit,
     onOpenSettings: () -> Unit,
-    onCoverChanged: () -> Unit,
 ) {
-    val context = LocalContext.current
     val dark = isSystemInDarkTheme()
     val primary = if (dark) Color(0xFFF4F6F2) else Color(0xFF17211B)
-    val scope = rememberCoroutineScope()
     var menu by remember { mutableStateOf(false) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null && selfId.isNotEmpty()) scope.launch {
-            if (HomeCover.choose(context, selfId, uri)) onCoverChanged()
-            else Toast.makeText(context, "That picture could not be read.", Toast.LENGTH_SHORT).show()
-        }
-    }
     Row(modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 20.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Text(if (showHero) "Maun" else "Chats", color = primary, style = MaterialTheme.typography.headlineSmall,
@@ -218,14 +201,6 @@ private fun HomeHeader(
         Box {
             IconButton(onClick = { menu = true }) { Icon(MaunIcons.More, "More options", tint = primary) }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(text = { Text("Choose cover photo") }, enabled = selfId.isNotEmpty(), onClick = {
-                    menu = false
-                    picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                })
-                DropdownMenuItem(text = { Text("Use profile photo") }, enabled = selfId.isNotEmpty(), onClick = {
-                    menu = false
-                    scope.launch { HomeCover.useProfile(context, selfId); onCoverChanged() }
-                })
                 DropdownMenuItem(text = { Text("Settings") }, onClick = { menu = false; onOpenSettings() })
             }
         }
@@ -233,11 +208,11 @@ private fun HomeHeader(
 }
 
 @Composable
-private fun HomeHero(selfId: String, unread: Int, height: androidx.compose.ui.unit.Dp, coverRevision: Int) {
+private fun HomeHero(selfId: String, unread: Int, height: androidx.compose.ui.unit.Dp) {
     val context = LocalContext.current
     val avatarRevision = LocalAvatarRevision.current
     var picture by remember(selfId) { mutableStateOf<android.graphics.Bitmap?>(null) }
-    LaunchedEffect(selfId, avatarRevision, coverRevision) { picture = HomeCover.load(context, selfId) }
+    LaunchedEffect(selfId, avatarRevision) { picture = HomeCover.load(context, selfId) }
     Box(modifier = Modifier.fillMaxWidth().height(height).background(Color(0xFF43534B))) {
         picture?.let { bitmap ->
             Image(bitmap = bitmap.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop,

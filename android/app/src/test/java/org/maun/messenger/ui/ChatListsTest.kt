@@ -68,6 +68,14 @@ class ChatListsTest {
     }
 
     @Test
+    fun `missed and declined calls are unsuccessful`() {
+        val call = org.maun.messenger.data.CallRecord("1", "a", incoming = true, video = false, startedAt = 10)
+        assertTrue(callIsUnsuccessful(call.copy(missed = true)))
+        assertTrue(callIsUnsuccessful(call.copy(result = "Declined")))
+        assertTrue(!callIsUnsuccessful(call.copy(answered = true, result = "Call ended")))
+    }
+
+    @Test
     fun `call history search matches contact direction and type without altering history`() {
         val contacts = listOf(contact("a", "Asha"), contact("b", "Bala"))
         val calls = listOf(
