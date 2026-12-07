@@ -55,6 +55,15 @@ jobs:
       - name: List them
         run: ls -la app/build/screens
 
+      - name: Inspect narrow screen captures
+        run: |
+          for item in home-narrow-dark home-narrow-large-text call-history-narrow-dark; do
+            convert "app/build/screens/$item.png" -resize 320x -quality 38 "$RUNNER_TEMP/$item.jpg"
+            base64 -w0 "$RUNNER_TEMP/$item.jpg" | fold -w 4000 | nl -ba | while read -r number chunk; do
+              echo "::notice::$item:$number:$chunk"
+            done
+          done
+
       - uses: actions/upload-artifact@v7
         with:
           name: screens
