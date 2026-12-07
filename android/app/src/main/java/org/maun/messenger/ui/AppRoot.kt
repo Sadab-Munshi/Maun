@@ -63,6 +63,7 @@ fun AppRoot(viewModel: MainViewModel = viewModel()) {
     val account by viewModel.account.collectAsStateWithLifecycle()
     val relay by viewModel.relay.collectAsStateWithLifecycle()
     var screen by rememberSaveable { mutableStateOf(HOME) }
+    var settingsFrom by rememberSaveable { mutableStateOf(HOME) }
     val goHome = { screen = HOME }
     // A contact's details are reached from their conversation, and lead back
     // to it. The block list and the setup check are reached from Settings,
@@ -74,6 +75,7 @@ fun AppRoot(viewModel: MainViewModel = viewModel()) {
             screen.startsWith(CONTACT_PREFIX) -> CHAT_PREFIX + screen.removePrefix(CONTACT_PREFIX)
             screen == BLOCKED -> SETTINGS
             screen == PROFILE -> SETTINGS
+            screen == SETTINGS -> settingsFrom
             screen == SETUP_CHECK && signedIn -> SETTINGS
             else -> HOME
         }
@@ -252,7 +254,8 @@ fun AppRoot(viewModel: MainViewModel = viewModel()) {
                     when {
                         screen == CALLS -> {
                             val history by viewModel.callHistory.collectAsStateWithLifecycle()
-                            CallHistoryScreen(history, contacts, badges.keys, onChats = goHome, onCall = viewModel::startCall)
+                            CallHistoryScreen(history, contacts, badges.keys, onChats = goHome, onCall = viewModel::startCall,
+                                onOpenSettings = { settingsFrom = CALLS; screen = SETTINGS })
                         }
 
                         screen == MY_CODE -> MyCodeScreen(
@@ -313,6 +316,7 @@ fun AppRoot(viewModel: MainViewModel = viewModel()) {
                                 onSaveIncomingFiles = viewModel::setSaveIncomingFiles,
                                 onOpenProfile = { screen = PROFILE },
                                 onChatPattern = viewModel::setChatPattern,
+                                onShowHero = viewModel::setShowHero,
                                 onSentSound = viewModel::setSentSound,
                                 onIncomingSound = viewModel::setIncomingSound,
                                 onPreviewIncomingSound = viewModel::previewIncomingSound,
@@ -340,7 +344,7 @@ fun AppRoot(viewModel: MainViewModel = viewModel()) {
                                 onDismissUpdate = viewModel::dismissUpdate,
                                 onOpenBlocked = { screen = BLOCKED },
                                 onOpenSetupCheck = { screen = SETUP_CHECK },
-                                onBack = goHome,
+                                onBack = goBack,
                             )
                         }
 
@@ -502,6 +506,7 @@ fun AppRoot(viewModel: MainViewModel = viewModel()) {
                             val lists = remember(contacts, chats) { homeLists(contacts, chats) }
                             val delivery by viewModel.delivery.collectAsStateWithLifecycle()
                             val pushProblem by viewModel.pushProblem.collectAsStateWithLifecycle()
+                            val privacy by viewModel.privacy.collectAsStateWithLifecycle()
                             // Permissions and push apps change outside Maun; look again on every return,
                             // and ask the relay again who carries the administrators' tick.
                             LifecycleResumeEffect(Unit) {
@@ -521,7 +526,8 @@ fun AppRoot(viewModel: MainViewModel = viewModel()) {
                                 onAddContact = { screen = ADD_CONTACT },
                                 onOpenChat = { id -> screen = CHAT_PREFIX + id },
                                 onReconnect = viewModel::reconnect,
-                                onOpenSettings = { screen = SETTINGS },
+                                onOpenSettings = { settingsFrom = HOME; screen = SETTINGS },
+                                showHero = privacy.showHero,
                                 verified = badges.keys,
                                 selfId = (account as? AccountState.Present)?.code?.id.orEmpty(),
                                 onOpenCalls = { screen = CALLS },

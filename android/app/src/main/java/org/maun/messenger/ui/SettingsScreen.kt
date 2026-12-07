@@ -66,6 +66,8 @@ data class PrivacyUi(
     val saveIncomingFiles: Boolean = true,
     /** Show a soft background pattern behind conversations (off = solid background). */
     val chatPattern: Boolean = true,
+    /** Whether the Chats screen shows the optional photo cover. */
+    val showHero: Boolean = false,
 )
 
 /** Which sounds Maun makes, as the settings screen shows them. */
@@ -104,6 +106,7 @@ fun SettingsScreen(
     onTelecomCalls: (Boolean) -> Unit = {},
     onSaveIncomingFiles: (Boolean) -> Unit = {},
     onChatPattern: (Boolean) -> Unit = {},
+    onShowHero: (Boolean) -> Unit = {},
     onSentSound: (String) -> Unit = {},
     onIncomingSound: (String) -> Unit = {},
     onPreviewIncomingSound: (String) -> Unit = {},
@@ -181,6 +184,14 @@ fun SettingsScreen(
         }
 
         Group("Chats and media") {
+            SwitchRow(
+                icon = MaunIcons.Image,
+                title = "Show hero image",
+                text = "Show your chosen cover or profile photo at the top of Chats.",
+                checked = privacy.showHero,
+                enabled = true,
+                onChange = onShowHero,
+            )
             SwitchRow(
                 icon = MaunIcons.Download,
                 title = "Save arriving files automatically",

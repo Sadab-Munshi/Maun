@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import org.maun.messenger.Messenger
+import org.maun.messenger.HomeCover
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.stateIn
@@ -567,11 +568,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 ?.isIgnoringBatteryOptimizations(context.packageName) == false,
             saveIncomingFiles = MediaSaver.saveIncomingFilesEnabled(context),
             chatPattern = MediaSaver.chatPatternEnabled(context),
+            showHero = HomeCover.isHeroEnabled(context),
         )
     }
 
     fun setSaveIncomingFiles(on: Boolean) {
         MediaSaver.setSaveIncomingFilesEnabled(getApplication(), on)
+        refreshPrivacy()
+    }
+
+    fun setShowHero(on: Boolean) {
+        HomeCover.setHeroEnabled(getApplication(), on)
         refreshPrivacy()
     }
 

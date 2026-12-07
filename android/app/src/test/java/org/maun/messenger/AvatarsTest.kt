@@ -82,6 +82,19 @@ class AvatarsTest {
     }
 
     @Test
+    fun `hero is off by default and preference survives a new context`() {
+        val prefs = context.getSharedPreferences("maun_home", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        try {
+            assertFalse(HomeCover.isHeroEnabled(context))
+            HomeCover.setHeroEnabled(context, true)
+            assertTrue(HomeCover.isHeroEnabled(context.applicationContext))
+            HomeCover.setHeroEnabled(context, false)
+            assertFalse(HomeCover.isHeroEnabled(context.applicationContext))
+        } finally { prefs.edit().clear().commit() }
+    }
+
+    @Test
     fun `home cover is private to the account and falls back to profile`() = runBlocking {
         assertTrue(Avatars.save(context, Avatars.SELF, pick("profile.jpg")))
         val profile = Avatars.loadShared(context, Avatars.SELF)

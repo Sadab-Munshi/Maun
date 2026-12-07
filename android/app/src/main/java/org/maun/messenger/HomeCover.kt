@@ -8,6 +8,16 @@ import kotlinx.coroutines.withContext
 
 /** A cover is local to this installation and is never shared as a profile photo. */
 object HomeCover {
+    private const val PREFS = "maun_home"
+    private const val HERO_ENABLED = "show_hero_image"
+
+    fun isHeroEnabled(context: Context): Boolean =
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(HERO_ENABLED, false)
+
+    fun setHeroEnabled(context: Context, enabled: Boolean) {
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(HERO_ENABLED, enabled).apply()
+    }
+
     private fun id(accountId: String): String = "home-cover:$accountId"
 
     /** A separately chosen cover wins; otherwise show the current profile photo. */

@@ -93,6 +93,7 @@ fun HomeScreen(
     /** IDs carrying the relay administrator's badge, not safety verification. */
     verified: Set<String> = emptySet(),
     selfId: String = "",
+    showHero: Boolean = false,
     onOpenCalls: () -> Unit = {},
 ) {
     val dark = isSystemInDarkTheme()
@@ -102,12 +103,14 @@ fun HomeScreen(
     val visible = remember(lists, query, filter, verified) { filterHomeLists(lists, query, filter, verified) }
     val nobody = lists.chats.isEmpty() && lists.requests.isEmpty()
     val unread = (lists.chats + lists.requests).sumOf { it.last?.unread ?: 0 }
+    var coverRevision by remember(selfId) { mutableStateOf(0) }
     Scaffold(containerColor = canvas, contentWindowInsets = WindowInsets.safeDrawing,
         bottomBar = { HomeDock(callsSelected = false, onChats = {}, onCalls = onOpenCalls) }) { padding ->
         BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
             val heroHeight = (maxHeight * .33f).coerceIn(150.dp, 250.dp)
             Column(modifier = Modifier.widthIn(max = 640.dp).fillMaxSize()) {
-                HomeHero(selfId, unread, heroHeight, onShowMyCode, onAddContact, onOpenSettings)
+                HomeHeader(selfId, showHero, onShowMyCode, onAddContact, onOpenSettings, onCoverChanged = { coverRevision++ })
+                if (showHero) HomeHero(selfId, unread, heroHeight, coverRevision)
                 ConnectionLine(relay, onReconnect)
                 TextField(
                     value = query,
@@ -187,72 +190,64 @@ fun HomeScreen(
 }
 
 @Composable
-private fun HomeHero(
+private fun HomeHeader(
     selfId: String,
-    unread: Int,
-    height: androidx.compose.ui.unit.Dp,
+    showHero: Boolean,
     onShowMyCode: () -> Unit,
     onAddContact: () -> Unit,
     onOpenSettings: () -> Unit,
+    onCoverChanged: () -> Unit,
 ) {
     val context = LocalContext.current
+    val dark = isSystemInDarkTheme()
+    val primary = if (dark) Color(0xFFF4F6F2) else Color(0xFF17211B)
     val scope = rememberCoroutineScope()
-    val avatarRevision = LocalAvatarRevision.current
-    var coverRevision by remember { mutableStateOf(0) }
-    var picture by remember(selfId) { mutableStateOf<android.graphics.Bitmap?>(null) }
     var menu by remember { mutableStateOf(false) }
-    LaunchedEffect(selfId, avatarRevision, coverRevision) {
-        picture = HomeCover.load(context, selfId)
-    }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null && selfId.isNotEmpty()) scope.launch {
-            if (HomeCover.choose(context, selfId, uri)) coverRevision++
+            if (HomeCover.choose(context, selfId, uri)) onCoverChanged()
             else Toast.makeText(context, "That picture could not be read.", Toast.LENGTH_SHORT).show()
         }
     }
+    Row(modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 20.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(if (showHero) "Maun" else "Chats", color = primary, style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        IconButton(onClick = onShowMyCode) { Icon(MaunIcons.Qr, "Show my code", tint = primary) }
+        IconButton(onClick = onAddContact) { Icon(MaunIcons.AddPerson, "Add contact", tint = primary) }
+        Box {
+            IconButton(onClick = { menu = true }) { Icon(MaunIcons.More, "More options", tint = primary) }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(text = { Text("Choose cover photo") }, enabled = selfId.isNotEmpty(), onClick = {
+                    menu = false
+                    picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                })
+                DropdownMenuItem(text = { Text("Use profile photo") }, enabled = selfId.isNotEmpty(), onClick = {
+                    menu = false
+                    scope.launch { HomeCover.useProfile(context, selfId); onCoverChanged() }
+                })
+                DropdownMenuItem(text = { Text("Settings") }, onClick = { menu = false; onOpenSettings() })
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeHero(selfId: String, unread: Int, height: androidx.compose.ui.unit.Dp, coverRevision: Int) {
+    val context = LocalContext.current
+    val avatarRevision = LocalAvatarRevision.current
+    var picture by remember(selfId) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    LaunchedEffect(selfId, avatarRevision, coverRevision) { picture = HomeCover.load(context, selfId) }
     Box(modifier = Modifier.fillMaxWidth().height(height).background(Color(0xFF43534B))) {
         picture?.let { bitmap ->
             Image(bitmap = bitmap.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize())
         }
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x66000000), Color(0x33000000), Color(0xDD101512)))))
-        Row(modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(horizontal = 16.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Box {
-                HeroAction(MaunIcons.More, "More options", onClick = { menu = true })
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("Choose cover photo") }, enabled = selfId.isNotEmpty(), onClick = {
-                        menu = false
-                        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                    })
-                    DropdownMenuItem(text = { Text("Use profile photo") }, enabled = selfId.isNotEmpty(), onClick = {
-                        menu = false
-                        scope.launch {
-                            HomeCover.useProfile(context, selfId)
-                            coverRevision++
-                        }
-                    })
-                    DropdownMenuItem(text = { Text("Settings") }, onClick = { menu = false; onOpenSettings() })
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                HeroAction(MaunIcons.Qr, "Show my code", onShowMyCode)
-                HeroAction(MaunIcons.AddPerson, "Add contact", onAddContact, primary = true)
-            }
-        }
         Column(modifier = Modifier.align(Alignment.BottomStart).padding(horizontal = 20.dp, vertical = 16.dp)) {
             Text("Chats", style = MaterialTheme.typography.displaySmall, color = Color.White, fontWeight = FontWeight.Light)
             Text(if (unread == 0) "Your conversations" else "$unread unread ${if (unread == 1) "message" else "messages"}",
                 style = MaterialTheme.typography.bodyLarge, color = Color.White.copy(alpha = .9f))
-        }
-    }
-}
-
-@Composable
-private fun HeroAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit, primary: Boolean = false) {
-    Surface(shape = CircleShape, color = if (primary) Color.White else Color.White.copy(alpha = .16f)) {
-        IconButton(onClick = onClick, modifier = Modifier.size(48.dp)) {
-            Icon(icon, contentDescription = label, tint = if (primary) Color(0xFF17211B) else Color.White)
         }
     }
 }

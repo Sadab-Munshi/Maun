@@ -68,6 +68,20 @@ class ChatListsTest {
     }
 
     @Test
+    fun `call history search matches contact direction and type without altering history`() {
+        val contacts = listOf(contact("a", "Asha"), contact("b", "Bala"))
+        val calls = listOf(
+            org.maun.messenger.data.CallRecord("1", "a", incoming = true, video = false, startedAt = 10, missed = true),
+            org.maun.messenger.data.CallRecord("2", "b", incoming = false, video = true, startedAt = 9),
+        )
+        assertEquals(listOf("1"), filterCallHistory(calls, contacts, " ASHA ").map { it.id })
+        assertEquals(listOf("1"), filterCallHistory(calls, contacts, "missed").map { it.id })
+        assertEquals(listOf("2"), filterCallHistory(calls, contacts, "video").map { it.id })
+        assertEquals(calls, filterCallHistory(calls, contacts, ""))
+        assertEquals(2, calls.size)
+    }
+
+    @Test
     fun `a file's preview says what kind of thing it is`() {
         val record = Attachment(key = "ab".repeat(32), secret = "c2VjcmV0", name = "Lease.pdf", mime = "application/pdf", size = 1000)
         fun preview(file: Attachment) = previewOf(summary("a", 1, text = file.toLocal(), kind = MessageKind.FILE))
