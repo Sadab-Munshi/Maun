@@ -163,15 +163,14 @@ fun HomeScreen(
                             }
                         }
                     }
+                    items(visible.chats, key = { "c" + it.peer }) { row ->
+                        ChatRowItem(row, verified = row.peer in verified, onClick = { onOpenChat(row.peer) })
+                    }
                     if (visible.requests.isNotEmpty()) {
                         item(key = "requests") { ListHeading("Message requests") }
                         items(visible.requests, key = { "r" + it.peer }) { row ->
                             ChatRowItem(row, verified = row.peer in verified, onClick = { onOpenChat(row.peer) })
                         }
-                        if (visible.chats.isNotEmpty()) item(key = "chats") { ListHeading("Chats") }
-                    }
-                    items(visible.chats, key = { "c" + it.peer }) { row ->
-                        ChatRowItem(row, verified = row.peer in verified, onClick = { onOpenChat(row.peer) })
                     }
                     if (nobody && query.isBlank() && filter == HomeFilter.ALL) {
                         item(key = "nobody") { NobodyYet(onAddContact, onShowMyCode) }

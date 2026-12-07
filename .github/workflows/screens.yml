@@ -36,35 +36,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
 
       - name: Draw the screens
-        run: |
-          set -o pipefail
-          ./gradlew :app:testDebugUnitTest -Pmaun.screens=true 2>&1 | tee "$RUNNER_TEMP/screens.log"
-
-      - name: Report screen failures
-        if: failure()
-        run: |
-          tail -60 "$RUNNER_TEMP/screens.log" | while IFS= read -r line; do echo "::notice::$line"; done
-          grep -E '(^e: | FAILED|Exception|Execution failed|error:)' "$RUNNER_TEMP/screens.log" | head -30 | while IFS= read -r line; do echo "::error::$line"; done
-          python3 - <<'PYTEST'
-          import glob, xml.etree.ElementTree as ET
-          for path in glob.glob('app/build/test-results/testDebugUnitTest/TEST-*.xml'):
-              for item in ET.parse(path).getroot().iter('failure'):
-                  text = (item.get('message', '') + ' ' + (item.text or '')[:2500]).replace('%','%25').replace('\n','%0A').replace('\r','%0D')
-                  print('::error::' + path + ': ' + text)
-          PYTEST
+        run: ./gradlew :app:testDebugUnitTest -Pmaun.screens=true
 
       - name: List them
         run: ls -la app/build/screens
-
-      - name: Inspect narrow screen captures
-        run: |
-          python3 -m pip install --user --break-system-packages pillow
-          for item in call-history-narrow-dark home-narrow-dark; do
-            python3 -c 'from PIL import Image; import sys; im=Image.open(sys.argv[1]).convert("RGB"); im.thumbnail((320,700)); im.save(sys.argv[2], quality=38)' "app/build/screens/$item.png" "$RUNNER_TEMP/$item.jpg"
-            base64 -w0 "$RUNNER_TEMP/$item.jpg" | fold -w 4000 | nl -ba | while read -r number chunk; do
-              echo "::notice::$item:$number:$chunk"
-            done
-          done
 
       - uses: actions/upload-artifact@v7
         with:
