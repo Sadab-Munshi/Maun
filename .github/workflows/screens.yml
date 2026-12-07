@@ -58,7 +58,7 @@ jobs:
       - name: Inspect narrow screen captures
         run: |
           python3 -m pip install --user --break-system-packages pillow
-          for item in home-narrow-dark home-narrow-large-text call-history-narrow-dark; do
+          for item in call-history-narrow-dark home-narrow-dark; do
             python3 -c 'from PIL import Image; import sys; im=Image.open(sys.argv[1]).convert("RGB"); im.thumbnail((320,700)); im.save(sys.argv[2], quality=38)' "app/build/screens/$item.png" "$RUNNER_TEMP/$item.jpg"
             base64 -w0 "$RUNNER_TEMP/$item.jpg" | fold -w 4000 | nl -ba | while read -r number chunk; do
               echo "::notice::$item:$number:$chunk"

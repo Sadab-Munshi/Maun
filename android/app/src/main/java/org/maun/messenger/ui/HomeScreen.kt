@@ -340,6 +340,7 @@ private fun ChatRowItem(row: ChatRow, verified: Boolean, onClick: () -> Unit) {
                         text = row.contact?.name ?: shortId(row.peer),
                         modifier = Modifier.weight(1f, fill = false),
                         style = MaterialTheme.typography.titleMedium,
+                        color = if (dark) Color(0xFFF3F5F1) else Color(0xFF17211B),
                         fontFamily = if (row.contact == null) FontFamily.Monospace else null,
                         fontWeight = if (unread > 0) FontWeight.Bold else FontWeight.Medium,
                         maxLines = 1,
@@ -367,7 +368,8 @@ private fun ChatRowItem(row: ChatRow, verified: Boolean, onClick: () -> Unit) {
                     text = previewOf(last),
                     modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = if (unread > 0) colors.onSurface else colors.onSurfaceVariant,
+                    color = if (dark) { if (unread > 0) Color(0xFFF3F5F1) else Color(0xFFBFC7BF) }
+                        else if (unread > 0) Color(0xFF17211B) else Color(0xFF5F6B63),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
