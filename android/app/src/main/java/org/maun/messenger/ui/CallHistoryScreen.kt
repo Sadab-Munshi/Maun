@@ -30,6 +30,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import java.text.DateFormat
+import java.util.Date
 import org.maun.messenger.data.CallRecord
 import org.maun.messenger.data.ContactEntity
 
@@ -89,7 +91,8 @@ fun CallHistoryScreen(records: List<CallRecord>, contacts: List<ContactEntity>, 
                                 }
                                 val direction = when { record.missed -> "Missed"; record.incoming -> "Incoming"; else -> "Outgoing" }
                                 Text("$direction · ${if (record.video) "Video" else "Voice"}", color = secondary, style = MaterialTheme.typography.bodyMedium)
-                                Text(formatListTime(record.startedAt), color = secondary, style = MaterialTheme.typography.bodySmall)
+                                Text(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(record.startedAt)),
+                                    color = secondary, style = MaterialTheme.typography.bodySmall)
                                 val result = if (!record.finished) { if (record.answered) "Answered" else "Not completed" }
                                     else if (record.durationMillis > 0) "${record.result} · ${formatDuration(record.durationMillis)}" else record.result
                                 if (result.isNotEmpty()) Text(result, color = secondary, style = MaterialTheme.typography.bodySmall)
