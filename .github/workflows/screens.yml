@@ -36,7 +36,21 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
 
       - name: Draw the screens
-        run: ./gradlew :app:testDebugUnitTest -Pmaun.screens=true
+        run: |
+          set -o pipefail
+          ./gradlew :app:testDebugUnitTest -Pmaun.screens=true 2>&1 | tee "$RUNNER_TEMP/screens.log"
+
+      - name: Report screen failures
+        if: failure()
+        run: |
+          grep -E '(^e: | FAILED|Exception|Execution failed|error:)' "$RUNNER_TEMP/screens.log" | head -30 | while IFS= read -r line; do echo "::error::$line"; done
+          python3 - <<'PYTEST'
+          import glob, xml.etree.ElementTree as ET
+          for path in glob.glob('app/build/test-results/testDebugUnitTest/TEST-*.xml'):
+              for item in ET.parse(path).getroot().iter('failure'):
+                  text = (item.get('message', '') + ' ' + (item.text or '')[:2500]).replace('%','%25').replace('\n','%0A').replace('\r','%0D')
+                  print('::error::' + path + ': ' + text)
+          PYTEST
 
       - name: List them
         run: ls -la app/build/screens
