@@ -77,6 +77,15 @@ class ChatListsTest {
     }
 
     @Test
+    fun `delivery warning stays hidden until initialized and fingerprints change with failures`() {
+        assertTrue(!DeliveryUi(initialized = false).needsAttention)
+        val warning = DeliveryUi(notificationsAllowed = false)
+        assertTrue(warning.needsAttention)
+        assertTrue(warning.warningFingerprint != warning.copy(stayConnected = true).warningFingerprint)
+        assertTrue(!DeliveryUi(pushApp = "push").needsAttention)
+    }
+
+    @Test
     fun `missed and declined calls are unsuccessful`() {
         val call = org.maun.messenger.data.CallRecord("1", "a", incoming = true, video = false, startedAt = 10)
         assertTrue(callIsUnsuccessful(call.copy(missed = true)))

@@ -185,6 +185,9 @@ fun ChatScreen(
     /** Show the soft subtle pattern behind the chat (off = solid background). */
     chatPattern: Boolean = true,
     linkPreviews: Boolean = false,
+    previewAccount: String = "",
+    readLinkPreview: suspend (String) -> String? = { null },
+    saveLinkPreview: suspend (String, String) -> Unit = { _, _ -> },
     /** The relay says this account carries Maun's administrators' tick. */
     peerVerified: Boolean = false,
     /** What each message carries, by message ID: an emoji from each side. */
@@ -506,6 +509,9 @@ fun ChatScreen(
                                                 MessageRow(
                                                     item = item,
                                                     linkPreviews = linkPreviews,
+                                                    previewAccount = previewAccount,
+                                                    readLinkPreview = readLinkPreview,
+                                                    saveLinkPreview = saveLinkPreview,
                                                     online = relay == RelayState.Online,
                                                     stuck = waiting != null,
                                                     selected = item.message.seq in selection,
@@ -1284,6 +1290,9 @@ private fun Pill(text: String, locked: Boolean = false) {
 private fun MessageRow(
     item: MessageItem,
     linkPreviews: Boolean = false,
+    previewAccount: String = "",
+    readLinkPreview: suspend (String) -> String? = { null },
+    saveLinkPreview: suspend (String, String) -> Unit = { _, _ -> },
     online: Boolean,
     stuck: Boolean,
     /** This message is part of the selection. */
@@ -1465,7 +1474,7 @@ private fun MessageRow(
                             // under it: the bubble's slot draws one over the
                             // other, so both need a column of their own.
                             if (quoted != null) InBubbleQuote(quoted = quoted, outgoing = outgoing)
-                            if (linkPreviews) LinkPreviewCard(message.text)
+                            if (linkPreviews) LinkPreviewCard(message.text, previewAccount, readLinkPreview, saveLinkPreview)
                             InlineMessageBubble(
                                 text = linked,
                                 textColor = text,
@@ -1536,11 +1545,12 @@ private fun MessageRow(
 }
 
 @Composable
-private fun LinkPreviewCard(message: String) {
+private fun LinkPreviewCard(message: String, account: String, read: suspend (String) -> String?,
+    write: suspend (String, String) -> Unit) {
     val context = LocalContext.current
     val url = remember(message) { findWebLinks(message).firstOrNull()?.url }
     var preview by remember(url) { mutableStateOf<LinkPreview?>(null) }
-    LaunchedEffect(url) { preview = url?.let { LinkPreviews.get(it) } }
+    LaunchedEffect(url, account) { preview = url?.let { LinkPreviews.get(account, it, read, write) } }
     val data = preview ?: return
     Column(Modifier.widthIn(max = 260.dp).padding(start = 7.dp, end = 7.dp, top = 7.dp)
         .clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest)

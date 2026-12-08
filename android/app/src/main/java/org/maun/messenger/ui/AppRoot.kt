@@ -11,6 +11,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Arrangement
@@ -416,6 +417,9 @@ fun AppRoot(viewModel: MainViewModel = viewModel()) {
                                 contactUsername = contacts.firstOrNull { it.id == chatPeer }?.username,
                                 chatPattern = privacy.chatPattern,
                                 linkPreviews = privacy.linkPreviews,
+                                previewAccount = current.code.id,
+                                readLinkPreview = viewModel::readLinkPreview,
+                                saveLinkPreview = viewModel::saveLinkPreview,
                                 peerVerified = chatPeer in badges,
                                 reactions = reactions,
                                 onReact = { messageId, emoji -> viewModel.react(chatPeer, messageId, emoji) },
@@ -509,6 +513,7 @@ fun AppRoot(viewModel: MainViewModel = viewModel()) {
                             val chats by viewModel.chats.collectAsStateWithLifecycle()
                             val lists = remember(contacts, chats) { homeLists(contacts, chats) }
                             val delivery by viewModel.delivery.collectAsStateWithLifecycle()
+                            val deliveryDismissed by viewModel.deliveryDismissed.collectAsStateWithLifecycle()
                             val pushProblem by viewModel.pushProblem.collectAsStateWithLifecycle()
                             val privacy by viewModel.privacy.collectAsStateWithLifecycle()
                             // Permissions and push apps change outside Maun; look again on every return,
@@ -540,7 +545,7 @@ fun AppRoot(viewModel: MainViewModel = viewModel()) {
                                             onCalls = { selectPage(1) }, progress = pager.currentPage + pager.currentPageOffsetFraction)
                                     }
                                 }) { padding ->
-                                HorizontalPager(state = pager, beyondViewportPageCount = 1, modifier = Modifier.fillMaxSize().padding(padding)) { page ->
+                                HorizontalPager(state = pager, beyondViewportPageCount = 1, modifier = Modifier.fillMaxSize().padding(padding).statusBarsPadding()) { page ->
                                     if (page == 0) HomeScreen(
                                 relay = relay,
                                 lists = lists,
@@ -549,6 +554,8 @@ fun AppRoot(viewModel: MainViewModel = viewModel()) {
                                 onChoosePushApp = viewModel::choosePushApp,
                                 onGooglePush = viewModel::setGooglePush,
                                 onDeliveryChanged = viewModel::refreshDelivery,
+                                deliveryDismissed = deliveryDismissed,
+                                onDismissDelivery = viewModel::dismissDeliveryWarning,
                                 onShowMyCode = { screen = MY_CODE },
                                 onAddContact = { screen = ADD_CONTACT },
                                 onOpenChat = { id -> screen = CHAT_PREFIX + id },

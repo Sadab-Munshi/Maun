@@ -233,7 +233,7 @@ fun SettingsScreen(
                     onClick = onUseProfileCover)
             }
             SwitchRow(icon = MaunIcons.Info, title = "Link Previews",
-                text = "Fetch previews from websites when links appear in chats. Sites can see your IP address and the requested URL.",
+                text = "Fetch previews from websites when links appear in chats. Sites can see your IP address and the requested URL. HTTP links are not encrypted.",
                 checked = privacy.linkPreviews, enabled = true, onChange = onLinkPreviews)
             SwitchRow(
                 icon = MaunIcons.Wallpaper,
@@ -383,7 +383,7 @@ private fun SettingsHub(version: String, relay: RelayState, onBack: () -> Unit,
         }
     }
     val dark = isSystemInDarkTheme()
-    val canvas = if (dark) Color(0xFF1D1D1A) else Color(0xFFF3F4F6)
+    val canvas = if (dark) Color(0xFF1D1D1A) else Color(0xFFF4F6F3)
     val card = if (dark) Color(0xFF2C2C29) else Color.White
     val text = if (dark) Color(0xFFF4F6F2) else Color(0xFF171D1A)
     val secondary = if (dark) Color(0xFFBBC3BC) else Color(0xFF6A7270)
@@ -395,22 +395,22 @@ private fun SettingsHub(version: String, relay: RelayState, onBack: () -> Unit,
                     verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Surface(shape = RoundedCornerShape(18.dp), color = card, shadowElevation = 2.dp) {
                         Column(Modifier.padding(vertical = 6.dp)) {
-                            HubRow("Account", "Profile picture, username, Maun ID", MaunIcons.AddPerson, Color(0xFF3976D7), text, secondary) { onSectionChange("Account") }
-                            HubRow("Chat Settings", "Hero photo, background, link previews", MaunIcons.Chat, Color(0xFFE89A2F), text, secondary) { onSectionChange("Chat Settings") }
-                            HubRow("Privacy & Security", "App lock, screenshot protection, blocked people", MaunIcons.Shield, Color(0xFF28A766), text, secondary) { onSectionChange("Privacy & Security") }
-                            HubRow("Notifications & Sounds", "Message alerts, send & receive sounds", MaunIcons.Speaker, Color(0xFFE16360), text, secondary) { onSectionChange("Notifications & Sounds") }
-                            HubRow("Calls", "Lock screen calls, phone call integration", MaunIcons.Call, Color(0xFF18A394), text, secondary) { onSectionChange("Calls") }
-                            HubRow("Data and Storage", "Auto-download media, storage usage", MaunIcons.Download, Color(0xFF446AD8), text, secondary) { onSectionChange("Data and Storage") }
+                            HubRow("Account", "Profile picture, username, Maun ID", MaunIcons.AddPerson, text, secondary) { onSectionChange("Account") }
+                            HubRow("Chat Settings", "Hero photo, background, link previews", MaunIcons.Chat, text, secondary) { onSectionChange("Chat Settings") }
+                            HubRow("Privacy & Security", "App lock, screenshot protection, blocked people", MaunIcons.Shield, text, secondary) { onSectionChange("Privacy & Security") }
+                            HubRow("Notifications & Sounds", "Message alerts, send & receive sounds", MaunIcons.Speaker, text, secondary) { onSectionChange("Notifications & Sounds") }
+                            HubRow("Calls", "Lock screen calls, phone call integration", MaunIcons.Call, text, secondary) { onSectionChange("Calls") }
+                            HubRow("Data and Storage", "Auto-download media, storage usage", MaunIcons.Download, text, secondary) { onSectionChange("Data and Storage") }
                         }
                     }
                     Surface(shape = RoundedCornerShape(18.dp), color = card, shadowElevation = 2.dp) {
                         Column(Modifier.padding(vertical = 6.dp)) {
-                            Text("Help", color = Color(0xFF3976D7), style = MaterialTheme.typography.labelLarge,
+                            Text("Help", color = if (dark) Color(0xFF9FD8C0) else Color(0xFF2F6B52), style = MaterialTheme.typography.labelLarge,
                                 modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 4.dp))
-                            HubRow("Ask a Question", "Open on the Maun website", MaunIcons.Chat, Color(0xFFE89A2F), text, secondary) { openHelp("ask") }
-                            HubRow("Maun FAQ", "Open on the Maun website", MaunIcons.Info, Color(0xFF3976D7), text, secondary) { openHelp("faq") }
-                            HubRow("Maun Features", "Open on the Maun website", MaunIcons.Info, Color(0xFF8B5CCC), text, secondary) { openHelp("features") }
-                            HubRow("Privacy Policy", "Open on the Maun website", MaunIcons.Shield, Color(0xFF28A766), text, secondary) { openHelp("privacy") }
+                            HubRow("Ask a Question", "Open on the Maun website", MaunIcons.Chat, text, secondary) { openHelp("ask") }
+                            HubRow("Maun FAQ", "Open on the Maun website", MaunIcons.Info, text, secondary) { openHelp("faq") }
+                            HubRow("Maun Features", "Open on the Maun website", MaunIcons.Info, text, secondary) { openHelp("features") }
+                            HubRow("Privacy Policy", "Open on the Maun website", MaunIcons.Shield, text, secondary) { openHelp("privacy") }
                         }
                     }
                     val status = when (relay) {
@@ -432,12 +432,13 @@ private fun SettingsHub(version: String, relay: RelayState, onBack: () -> Unit,
 }
 
 @Composable
-private fun HubRow(title: String, subtitle: String, icon: ImageVector, color: Color, text: Color, secondary: Color,
+private fun HubRow(title: String, subtitle: String, icon: ImageVector, text: Color, secondary: Color,
     enabled: Boolean = true, onClick: () -> Unit) {
+    val dark = isSystemInDarkTheme()
     Row(Modifier.fillMaxWidth().heightIn(min = 68.dp).clickable(enabled = enabled, onClick = onClick).padding(horizontal = 16.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        Box(Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(color), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = Color.White, modifier = Modifier.size(21.dp))
+        Box(Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(if (dark) Color(0xFF315247) else Color(0xFFE4EFE9)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = if (dark) Color(0xFFD2E9DA) else Color(0xFF2F6B52), modifier = Modifier.size(21.dp))
         }
         Column(Modifier.weight(1f)) {
             Text(title, color = text, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -20,6 +20,26 @@ import org.robolectric.annotation.Config
 @Config(application = Application::class)
 class CallHistoryPersistenceTest {
     @Test
+    fun `preview metadata survives reopen and cache remains bounded`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "preview-cache-restart.db"
+        context.deleteDatabase(name)
+        try {
+            val db = Room.databaseBuilder(context, AppDatabase::class.java, name).allowMainThreadQueries().build()
+            for (i in 0 until 66) db.meta().put(org.maun.messenger.data.MetaEntry("link-preview:account:$i", "preview-$i"))
+            db.meta().put(org.maun.messenger.data.MetaEntry("other", "keep"))
+            db.meta().trimPreviewCache("link-preview:account:")
+            db.close()
+            val reopened = Room.databaseBuilder(context, AppDatabase::class.java, name).allowMainThreadQueries().build()
+            try {
+                assertEquals(null, reopened.meta().get("link-preview:account:0"))
+                assertEquals("preview-65", reopened.meta().get("link-preview:account:65"))
+                assertEquals("keep", reopened.meta().get("other"))
+            } finally { reopened.close() }
+        } finally { context.deleteDatabase(name) }
+    }
+
+    @Test
     fun `call records survive database close and reopening`() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "call-history-restart.db"

@@ -75,6 +75,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val account = messenger.account
     val relay = messenger.relay
     val contacts = messenger.contacts
+    suspend fun readLinkPreview(url: String): String? = messenger.readLinkPreview(url)
+    suspend fun saveLinkPreview(url: String, value: String) = messenger.saveLinkPreview(url, value)
+
     val callHistory = messenger.callHistory
     fun clearCallHistory() = messenger.clearCallHistory()
     val chats = messenger.chats
@@ -471,7 +474,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private val _delivery = MutableStateFlow(DeliveryUi())
+    private val _delivery = MutableStateFlow(DeliveryUi(initialized = false))
+    private val _deliveryDismissed = MutableStateFlow(settings.getString("dismissed_delivery_warning", null))
+    val deliveryDismissed: StateFlow<String?> = _deliveryDismissed.asStateFlow()
+
+    fun dismissDeliveryWarning(fingerprint: String) {
+        settings.edit { putString("dismissed_delivery_warning", fingerprint) }
+        _deliveryDismissed.value = fingerprint
+    }
 
     /** How messages arrive while Maun is closed. Call [refreshDelivery] to bring it up to date. */
     val delivery: StateFlow<DeliveryUi> = _delivery.asStateFlow()

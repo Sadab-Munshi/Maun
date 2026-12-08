@@ -281,6 +281,23 @@ class Messenger(context: Context) {
         historyEvents.trySend(account to null)
     }
 
+    private fun previewCacheKey(account: String, url: String): String {
+        val hash = java.security.MessageDigest.getInstance("SHA-256").digest(url.toByteArray(Charsets.UTF_8))
+        return "link-preview:$account:" + hash.joinToString("") { "%02x".format(it) }
+    }
+
+    suspend fun readLinkPreview(url: String): String? = withContext(Dispatchers.IO) {
+        val account = (_account.value as? AccountState.Present)?.code?.id ?: return@withContext null
+        database?.meta()?.get(previewCacheKey(account, url))
+    }
+
+    suspend fun saveLinkPreview(url: String, value: String) = withContext(Dispatchers.IO) {
+        val account = (_account.value as? AccountState.Present)?.code?.id ?: return@withContext
+        val meta = database?.meta() ?: return@withContext
+        meta.put(MetaEntry(previewCacheKey(account, url), value))
+        meta.trimPreviewCache("link-preview:$account:")
+    }
+
     /** Voice calls. One at a time; see [CallManager]. */
     val calls = CallManager(
         appContext,
@@ -379,6 +396,11 @@ class Messenger(context: Context) {
                 // like the one that was on screen when it went offline.
                 _verified.value = Badges.parse(db.meta().get(Badges.KEY))
                 _chats.value = db.chat().observeChats().first()
+                // Warm the visible rows before publishing the account, bounded to avoid
+                // slowing startup or evicting the small avatar cache on large lists.
+                val visibleIds = (_chats.value.map { it.peer } + _contacts.value.map { it.id }).distinct().take(6)
+                visibleIds.forEach { Avatars.loadShared(appContext, it) }
+                Avatars.loadShared(appContext, Avatars.SELF)
                 // What was unread before this launch is not news, and must not be
                 // announced again in the first moment the app is awake. Noting it
                 // here, rather than at the first thing the flow emits, keeps a

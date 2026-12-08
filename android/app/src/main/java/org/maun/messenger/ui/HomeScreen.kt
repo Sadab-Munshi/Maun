@@ -31,8 +31,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -80,6 +79,8 @@ fun HomeScreen(
     onChoosePushApp: (String) -> Unit,
     onGooglePush: (Boolean) -> Unit,
     onDeliveryChanged: () -> Unit,
+    deliveryDismissed: String? = null,
+    onDismissDelivery: (String) -> Unit = {},
     onShowMyCode: () -> Unit,
     onAddContact: () -> Unit,
     onOpenChat: (String) -> Unit,
@@ -100,11 +101,17 @@ fun HomeScreen(
     val nobody = lists.chats.isEmpty() && lists.requests.isEmpty()
     val unread = (lists.chats + lists.requests).sumOf { it.last?.unread ?: 0 }
     Scaffold(containerColor = canvas, contentWindowInsets = WindowInsets.safeDrawing,
-        bottomBar = { if (showDock) HomeDock(callsSelected = false, onChats = {}, onCalls = onOpenCalls) }) { padding ->
+        bottomBar = { if (showDock) HomeDock(callsSelected = false, onChats = {}, onCalls = onOpenCalls) },
+        floatingActionButton = {
+            FloatingActionButton(onClick = onAddContact, containerColor = Color(0xFF2F6B52),
+                contentColor = Color.White, shape = RoundedCornerShape(16.dp)) {
+                Icon(MaunIcons.AddPerson, "Add contact")
+            }
+        }) { padding ->
         BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
             val heroHeight = (maxHeight * .33f).coerceIn(150.dp, 250.dp)
             Column(modifier = Modifier.widthIn(max = 640.dp).fillMaxSize()) {
-                HomeHeader(showHero, onShowMyCode, onAddContact, onOpenSettings)
+                HomeHeader(showHero, onShowMyCode, onOpenSettings)
                 if (showHero) HomeHero(selfId, unread, heroHeight)
                 ConnectionLine(relay, onReconnect)
                 BasicTextField(
@@ -153,10 +160,15 @@ fun HomeScreen(
                     }
                 }
                 LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-                    if (delivery.needsAttention) {
+                    if (delivery.needsAttention && deliveryDismissed != delivery.warningFingerprint) {
                         item(key = "delivery") {
                             Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                                DeliveryCard(delivery, pushProblem, onChoosePushApp, onGooglePush, onDeliveryChanged)
+                                Column {
+                                    DeliveryCard(delivery, pushProblem, onChoosePushApp, onGooglePush, onDeliveryChanged)
+                                    TextButton(onClick = { onDismissDelivery(delivery.warningFingerprint) }, modifier = Modifier.align(Alignment.End)) {
+                                        Text("Dismiss")
+                                    }
+                                }
                             }
                         }
                     }
@@ -187,24 +199,16 @@ fun HomeScreen(
 private fun HomeHeader(
     showHero: Boolean,
     onShowMyCode: () -> Unit,
-    onAddContact: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
     val dark = isSystemInDarkTheme()
     val primary = if (dark) Color(0xFFF4F6F2) else Color(0xFF17211B)
-    var menu by remember { mutableStateOf(false) }
     Row(modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 20.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Text(if (showHero) "Maun" else "Chats", color = primary, style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         IconButton(onClick = onShowMyCode) { Icon(MaunIcons.Qr, "Show my code", tint = primary) }
-        IconButton(onClick = onAddContact) { Icon(MaunIcons.AddPerson, "Add contact", tint = primary) }
-        Box {
-            IconButton(onClick = { menu = true }) { Icon(MaunIcons.More, "More options", tint = primary) }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(text = { Text("Settings") }, onClick = { menu = false; onOpenSettings() })
-            }
-        }
+        IconButton(onClick = onOpenSettings) { Icon(MaunIcons.Settings, "Settings", tint = primary) }
     }
 }
 
