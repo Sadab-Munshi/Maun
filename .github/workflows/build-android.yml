@@ -78,7 +78,19 @@ jobs:
       - name: Unit tests
         env:
           MAUN_TEST_RELAY_URL: http://127.0.0.1:8787
-        run: ./gradlew :app:testDebugUnitTest
+        run: |
+          set -o pipefail
+          ./gradlew :app:testDebugUnitTest 2>&1 | tee /tmp/maun-test-log
+        
+      - name: Report test errors
+        if: failure()
+        run: |
+          python3 - <<'PYCODE'
+          import pathlib
+          for line in pathlib.Path('/tmp/maun-test-log').read_text(errors='replace').splitlines():
+              if 'error:' in line.lower() or 'failed' in line.lower() or line.startswith('e:') or line.startswith('* What went wrong'):
+                  print('::error::' + line[:500])
+          PYCODE
 
       - name: Check that the relay tests really ran
         # They skip themselves when no relay is configured. Here one is, so a
