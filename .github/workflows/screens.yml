@@ -36,7 +36,19 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
 
       - name: Draw the screens
-        run: ./gradlew :app:testDebugUnitTest -Pmaun.screens=true
+        run: |
+          set -o pipefail
+          ./gradlew :app:testDebugUnitTest -Pmaun.screens=true 2>&1 | tee /tmp/maun-screen-log
+
+      - name: Report screen errors
+        if: failure()
+        run: |
+          python3 - <<'PYCODE'
+          import pathlib
+          for line in pathlib.Path('/tmp/maun-screen-log').read_text(errors='replace').splitlines():
+              if 'error:' in line.lower() or 'failed' in line.lower() or line.startswith('e:') or line.startswith('* What went wrong'):
+                  print('::error::' + line[:500])
+          PYCODE
 
       - name: List them
         run: ls -la app/build/screens
