@@ -159,7 +159,7 @@ fun HomeScreen(
                         )
                     }
                 }
-                LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+                LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
                     if (delivery.needsAttention && deliveryDismissed != delivery.warningFingerprint) {
                         item(key = "delivery") {
                             Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
