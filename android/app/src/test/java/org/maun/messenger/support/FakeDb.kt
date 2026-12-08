@@ -65,7 +65,12 @@ class FakeDb : ChatDao, SignalStorage, Transactor {
         override suspend fun get(key: String): String? = lock.withLock { state.meta[key] }
 
         override suspend fun put(entry: MetaEntry) = lock.withLock {
-            state = state.copy(meta = state.meta + (entry.key to entry.value))
+            state = state.copy(meta = state.meta - entry.key + (entry.key to entry.value))
+        }
+
+        override suspend fun trimPreviewCache(prefix: String) = lock.withLock {
+            val remove = state.meta.keys.filter { it.startsWith(prefix) }.dropLast(64).toSet()
+            state = state.copy(meta = state.meta.filterKeys { it !in remove })
         }
     }
 
