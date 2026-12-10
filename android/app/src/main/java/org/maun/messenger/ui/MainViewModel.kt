@@ -80,6 +80,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val callHistory = messenger.callHistory
     fun clearCallHistory() = messenger.clearCallHistory()
+    fun deleteCallHistory(records: List<org.maun.messenger.data.CallRecord>) = messenger.deleteCallHistory(records)
     val chats = messenger.chats
     val blocked = messenger.blocked
     val waiting = messenger.waiting

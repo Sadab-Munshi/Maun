@@ -43,7 +43,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import kotlinx.coroutines.delay
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -113,7 +112,6 @@ fun HomeScreen(
             Column(modifier = Modifier.widthIn(max = 640.dp).fillMaxSize()) {
                 HomeHeader(showHero, onShowMyCode, onOpenSettings)
                 if (showHero) HomeHero(selfId, unread, heroHeight)
-                ConnectionLine(relay, onReconnect)
                 BasicTextField(
                     value = query, onValueChange = { query = it }, singleLine = true,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = if (dark) Color(0xFFF4F6F2) else Color(0xFF17211B)),
@@ -231,55 +229,6 @@ private fun HomeHero(selfId: String, unread: Int, height: androidx.compose.ui.un
         }
     }
 }
-
-/** Says so when Maun is not connected. Says nothing when it is: that is the normal state. */
-@Composable
-private fun ConnectionLine(relay: RelayState, onReconnect: () -> Unit) {
-    val colors = LocalStatusColors.current
-    // Connecting takes a moment every time the app is opened. That is not
-    // worth a line; only say something when it is taking long.
-    val settling = relay == RelayState.Connecting || relay == RelayState.Offline || relay is RelayState.Retrying
-    var slow by remember { mutableStateOf(false) }
-    LaunchedEffect(settling) {
-        slow = false
-        if (settling) {
-            delay(CONNECTING_PATIENCE_MILLIS)
-            slow = true
-        }
-    }
-    if (settling && !slow) return
-    val (color, text) = when (relay) {
-        RelayState.Online -> return
-        RelayState.Connecting -> MaterialTheme.colorScheme.outline to "Connecting…"
-        RelayState.Offline -> MaterialTheme.colorScheme.outline to "Not connected"
-        is RelayState.Retrying -> colors.warning to "${relay.reason} Trying again…"
-        is RelayState.Rejected -> colors.failed to relay.reason
-        is RelayState.LoginNeeded -> colors.warning to "This relay asks you to log in."
-        RelayState.Banned -> colors.failed to "This relay no longer accepts this account."
-        RelayState.Pending -> colors.warning to "Waiting for the relay's administrator."
-    }
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Surface(shape = CircleShape, color = color, modifier = Modifier.size(8.dp)) {}
-            Text(
-                text = text,
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            if (relay is RelayState.Rejected) {
-                TextButton(onClick = onReconnect) { Text("Try again") }
-            }
-        }
-    }
-}
-
-/** How long the app may be connecting before the home screen mentions it. */
-private const val CONNECTING_PATIENCE_MILLIS = 3_000L
 
 @Composable
 private fun ListHeading(text: String) {

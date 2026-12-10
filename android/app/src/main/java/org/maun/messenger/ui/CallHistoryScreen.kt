@@ -1,6 +1,8 @@
 package org.maun.messenger.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -52,6 +54,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -92,7 +95,10 @@ fun HomeDock(callsSelected: Boolean, onChats: () -> Unit, onCalls: () -> Unit, p
 internal fun callIsUnsuccessful(record: CallRecord): Boolean =
     record.missed || record.result.contains("declined", ignoreCase = true)
 
-internal data class CallGroup(val record: CallRecord, val count: Int)
+internal data class CallGroup(val record: CallRecord, val members: List<CallRecord>) {
+    val count: Int get() = members.size
+    val key: String get() = "${record.peer}:${record.id}"
+}
 
 private fun callGroupStatus(record: CallRecord): String = when {
     record.missed -> "missed"
@@ -107,8 +113,8 @@ internal fun groupCalls(records: List<CallRecord>): List<CallGroup> {
         val previous = groups.lastOrNull()
         if (previous != null && previous.record.peer == record.peer && previous.record.incoming == record.incoming &&
             previous.record.video == record.video && callGroupStatus(previous.record) == callGroupStatus(record)) {
-            groups[groups.lastIndex] = previous.copy(count = previous.count + 1)
-        } else groups.add(CallGroup(record, 1))
+            groups[groups.lastIndex] = previous.copy(members = previous.members + record)
+        } else groups.add(CallGroup(record, listOf(record)))
     }
     return groups
 }
@@ -138,11 +144,12 @@ fun filterCallHistory(records: List<CallRecord>, contacts: List<ContactEntity>, 
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun CallHistoryScreen(
     records: List<CallRecord>, contacts: List<ContactEntity>, verified: Set<String>,
     onChats: () -> Unit, onCall: (String, Boolean) -> Unit, onOpenSettings: () -> Unit = {},
-    onClearHistory: () -> Unit = {}, showDock: Boolean = true,
+    onClearHistory: () -> Unit = {}, onDeleteHistory: (List<CallRecord>) -> Unit = {}, showDock: Boolean = true,
 ) {
     val dark = isSystemInDarkTheme()
     val primary = if (dark) Color(0xFFF4F6F2) else Color(0xFF17211B)
@@ -153,17 +160,20 @@ fun CallHistoryScreen(
     var menu by remember { mutableStateOf(false) }
     var choosing by remember { mutableStateOf(false) }
     var confirmingClear by remember { mutableStateOf(false) }
+    var confirmingDelete by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
     val filtered = remember(records, contacts, query) { filterCallHistory(records, contacts, query) }
     val groups = remember(records, filtered) {
         val matching = filtered.map { it.peer to it.id }.toSet()
         groupCalls(records).filter { it.record.peer to it.record.id in matching }
     }
-    BackHandler(enabled = searching && !choosing) { searching = false; query = "" }
+    BackHandler(enabled = selected.isNotEmpty() && !confirmingDelete) { selected = emptySet() }
+    BackHandler(enabled = searching && selected.isEmpty() && !choosing) { searching = false; query = "" }
     Scaffold(containerColor = if (dark) Color(0xFF1D1D1A) else Color.White,
         contentWindowInsets = WindowInsets.safeDrawing,
         bottomBar = { if (showDock) HomeDock(callsSelected = true, onChats = onChats, onCalls = {}) },
         floatingActionButton = {
-            FloatingActionButton(onClick = { choosing = true }, containerColor = Color(0xFF1DAB61),
+            if (selected.isEmpty()) FloatingActionButton(onClick = { choosing = true }, containerColor = Color(0xFF2F6B52),
                 contentColor = Color.White, shape = RoundedCornerShape(16.dp)) {
                 Icon(MaunIcons.CallAdd, "New call")
             }
@@ -171,6 +181,12 @@ fun CallHistoryScreen(
         Column(Modifier.fillMaxSize().padding(padding)) {
             Row(modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 20.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
+                if (selected.isNotEmpty()) {
+                    IconButton(onClick = { selected = emptySet() }) { Icon(MaunIcons.Close, "Close selection", tint = primary) }
+                    Text("${selected.size} selected", color = primary, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    TextButton(onClick = { selected = groups.map { it.key }.toSet() }) { Text("Select all") }
+                    IconButton(onClick = { confirmingDelete = true }) { Icon(MaunIcons.Delete, "Delete selected calls", tint = primary) }
+                } else {
                 Text("Calls", color = primary, style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 IconButton(onClick = { searching = !searching; if (!searching) query = "" }) {
@@ -187,8 +203,9 @@ fun CallHistoryScreen(
                         DropdownMenuItem(text = { Text("Settings") }, onClick = { menu = false; onOpenSettings() })
                     }
                 }
+                }
             }
-            if (searching) {
+            if (searching && selected.isEmpty()) {
                 TextField(value = query, onValueChange = { query = it }, singleLine = true,
                     placeholder = { Text("Search calls") }, leadingIcon = { Icon(MaunIcons.Search, null) },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
@@ -219,7 +236,14 @@ fun CallHistoryScreen(
                     val directionColor = if (unsuccessful) missedColor else if (dark) Color(0xFF22CE62) else Color(0xFF2E7058)
                     val start = rememberCallStarter { video -> onCall(record.peer, video) }
                     val direction = when { record.missed -> "Missed"; record.incoming -> "Incoming"; else -> "Outgoing" }
-                    Row(modifier = Modifier.fillMaxWidth().heightIn(min = 76.dp).padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                    val isSelected = group.key in selected
+                    fun toggle() { selected = if (isSelected) selected - group.key else selected + group.key }
+                    Row(modifier = Modifier.fillMaxWidth().heightIn(min = 76.dp)
+                        .background(if (isSelected) { if (dark) Color(0xFF34483A) else Color(0xFFDDF2E3) } else Color.Transparent)
+                        .combinedClickable(onClick = { if (selected.isNotEmpty()) toggle() else if (contact != null) start(record.video) },
+                            onLongClick = { if (!isSelected) selected = selected + group.key }, onLongClickLabel = "Select call")
+                        .semantics { this.selected = isSelected }
+                        .padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Avatar(record.peer, contact?.name)
                         Column(Modifier.weight(1f)) {
@@ -237,7 +261,8 @@ fun CallHistoryScreen(
                                     modifier = Modifier.semantics { contentDescription = "$direction, ${if (record.video) "video" else "voice"}, ${callTimestamp(record.startedAt)}" })
                             }
                         }
-                        if (contact != null) IconButton(onClick = { start(record.video) }) {
+                        if (isSelected) Icon(MaunIcons.Check, "Selected", tint = if (dark) Color(0xFF22CE62) else Color(0xFF2F6B52), modifier = Modifier.size(24.dp))
+                        else if (selected.isEmpty() && contact != null) IconButton(onClick = { start(record.video) }) {
                             Icon(if (record.video) MaunIcons.VideoOutline else MaunIcons.CallOutline,
                                 contentDescription = "Call back $name", tint = primary)
                         }
@@ -245,6 +270,17 @@ fun CallHistoryScreen(
                 }
             }
         }
+    }
+    if (confirmingDelete) {
+        AlertDialog(onDismissRequest = { confirmingDelete = false }, title = { Text("Delete selected calls?") },
+            text = { Text("Remove the selected call entries from this device?") },
+            confirmButton = { TextButton(onClick = {
+                val toDelete = groups.filter { it.key in selected }.flatMap { it.members }
+                onDeleteHistory(toDelete)
+                selected = emptySet()
+                confirmingDelete = false
+            }) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { confirmingDelete = false }) { Text("Cancel") } })
     }
     if (confirmingClear) {
         AlertDialog(onDismissRequest = { confirmingClear = false }, title = { Text("Clear call log?") },

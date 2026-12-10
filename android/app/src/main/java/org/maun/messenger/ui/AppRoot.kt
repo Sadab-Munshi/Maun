@@ -568,6 +568,7 @@ fun AppRoot(viewModel: MainViewModel = viewModel()) {
                                 showDock = false,
                             ) else CallHistoryScreen(history, contacts, badges.keys, onChats = { selectPage(0) },
                                 onCall = viewModel::startCall, onClearHistory = viewModel::clearCallHistory,
+                                onDeleteHistory = viewModel::deleteCallHistory,
                                 onOpenSettings = { settingsSection = ""; settingsFrom = CALLS; screen = SETTINGS }, showDock = false)
                                 }
                             }

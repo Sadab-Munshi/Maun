@@ -44,8 +44,11 @@ interface CallHistoryDao {
     @Query("SELECT value FROM meta WHERE `key` = :key")
     suspend fun read(key: String): String?
 
-    @Query("DELETE FROM meta WHERE substr(`key`, 1, length(:prefix)) = :prefix")
+    @Query("UPDATE meta SET value = 'deleted' WHERE substr(`key`, 1, length(:prefix)) = :prefix")
     suspend fun deleteEntries(prefix: String)
+
+    @Query("UPDATE meta SET value = 'deleted' WHERE `key` IN (:keys)")
+    suspend fun deleteSelected(keys: List<String>)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun put(entry: MetaEntry)
@@ -61,10 +64,16 @@ class CallHistory(private val dao: CallHistoryDao, private val account: String) 
 
     suspend fun clear() = dao.deleteEntries(prefix)
 
-    /** Do not let a repeated old offer replace a finished call. */
+    suspend fun delete(records: List<CallRecord>) {
+        if (records.isNotEmpty()) dao.deleteSelected(records.map(::key))
+    }
+
+    /** Do not let an old snapshot restore a deleted or finished call. */
     suspend fun save(record: CallRecord) {
         val key = key(record)
-        val previous = dao.read(key)?.let(CallRecord::decode)
+        val value = dao.read(key)
+        if (value == "deleted") return
+        val previous = value?.let(CallRecord::decode)
         if (previous?.finished == true) return
         dao.put(MetaEntry(key, record.encode()))
     }

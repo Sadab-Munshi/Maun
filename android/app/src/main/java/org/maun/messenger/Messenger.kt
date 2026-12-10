@@ -271,14 +271,24 @@ class Messenger(context: Context) {
     /** The two sounds Maun makes itself. Freed when the app closes. */
     val sounds = MessageSounds(appContext)
 
-    private val historyEvents = Channel<Pair<String, CallRecord?>>(Channel.UNLIMITED)
+    private sealed interface HistoryEvent {
+        data class Save(val record: CallRecord) : HistoryEvent
+        data class Delete(val records: List<CallRecord>) : HistoryEvent
+        data object Clear : HistoryEvent
+    }
+    private val historyEvents = Channel<Pair<String, HistoryEvent>>(Channel.UNLIMITED)
     private val _callHistory = MutableStateFlow<List<CallRecord>>(emptyList())
     val callHistory: StateFlow<List<CallRecord>> = _callHistory.asStateFlow()
 
     /** Clears this account's local history in order with incoming call snapshots. */
     fun clearCallHistory() {
         val account = (_account.value as? AccountState.Present)?.code?.id ?: return
-        historyEvents.trySend(account to null)
+        historyEvents.trySend(account to HistoryEvent.Clear)
+    }
+
+    fun deleteCallHistory(records: List<CallRecord>) {
+        val account = (_account.value as? AccountState.Present)?.code?.id ?: return
+        historyEvents.trySend(account to HistoryEvent.Delete(records))
     }
 
     private fun previewCacheKey(account: String, url: String): String {
@@ -328,7 +338,7 @@ class Messenger(context: Context) {
 
             override fun history(record: CallRecord) {
                 val account = (_account.value as? AccountState.Present)?.code?.id ?: return
-                historyEvents.trySend(account to record)
+                historyEvents.trySend(account to HistoryEvent.Save(record))
             }
 
             override fun nameOf(peer: String): String = _contacts.value.firstOrNull { it.id == peer }?.name ?: "Maun"
@@ -337,10 +347,14 @@ class Messenger(context: Context) {
 
     init {
         scope.launch(Dispatchers.IO) {
-            for ((account, record) in historyEvents) {
+            for ((account, event) in historyEvents) {
                 val db = database ?: continue
                 val history = CallHistory(db.callHistory(), account)
-                if (record == null) history.clear() else history.save(record)
+                when (event) {
+                    is HistoryEvent.Save -> history.save(event.record)
+                    is HistoryEvent.Delete -> history.delete(event.records)
+                    HistoryEvent.Clear -> history.clear()
+                }
             }
         }
         // A call needs the connection for as long as it lasts, also behind the lock screen.

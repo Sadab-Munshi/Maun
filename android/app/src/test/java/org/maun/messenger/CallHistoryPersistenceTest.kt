@@ -40,6 +40,34 @@ class CallHistoryPersistenceTest {
     }
 
     @Test
+    fun `deleted calls stay deleted after late snapshots and restart`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "call-deletion.db"
+        context.deleteDatabase(name)
+        val a = CallRecord("1", "peer", incoming = true, video = false, startedAt = 20)
+        val b = a.copy(id = "2", startedAt = 10)
+        try {
+            val db = Room.databaseBuilder(context, AppDatabase::class.java, name).allowMainThreadQueries().build()
+            val history = CallHistory(db.callHistory(), "account")
+            history.save(a); history.save(b)
+            CallHistory(db.callHistory(), "other").save(a)
+            history.delete(listOf(a)); history.save(a.copy(finished = true))
+            assertEquals(listOf(b), history.observe().first())
+            assertEquals(listOf(a), CallHistory(db.callHistory(), "other").observe().first())
+            db.close()
+            val reopened = Room.databaseBuilder(context, AppDatabase::class.java, name).allowMainThreadQueries().build()
+            try {
+                val persisted = CallHistory(reopened.callHistory(), "account")
+                assertEquals(listOf(b), persisted.observe().first())
+                persisted.save(a.copy(finished = true))
+                assertEquals(listOf(b), persisted.observe().first())
+                persisted.clear(); persisted.save(b.copy(finished = true))
+                assertTrue(persisted.observe().first().isEmpty())
+            } finally { reopened.close() }
+        } finally { context.deleteDatabase(name) }
+    }
+
+    @Test
     fun `call records survive database close and reopening`() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "call-history-restart.db"
