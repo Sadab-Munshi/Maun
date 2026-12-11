@@ -4,7 +4,6 @@ A private one-to-one messenger for Android with zero tracking: no ads, no
 analytics, no phone number, and no chat history on any server.
 
 - What it is and is not: [PROJECT.md](PROJECT.md)
-- The landing page and how to host it: [site/README.md](site/README.md)
 - Original technical spec: [TECHNICAL.md](TECHNICAL.md)
 - Build plan, decisions and progress: [PLAN.md](PLAN.md)
 - How the pieces fit and how data moves between them: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)

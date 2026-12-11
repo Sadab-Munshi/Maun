@@ -30,6 +30,9 @@ interface MetaDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun put(entry: MetaEntry)
+
+    @Query("DELETE FROM meta WHERE `key` IN (SELECT `key` FROM meta WHERE substr(`key`, 1, length(:prefix)) = :prefix ORDER BY rowid DESC LIMIT -1 OFFSET 64)")
+    suspend fun trimPreviewCache(prefix: String)
 }
 
 /**
@@ -127,6 +130,8 @@ interface ContactDao {
 abstract class AppDatabase : RoomDatabase(), Transactor {
 
     abstract fun meta(): MetaDao
+
+    abstract fun callHistory(): CallHistoryDao
 
     abstract fun account(): AccountDao
 

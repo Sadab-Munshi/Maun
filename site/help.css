@@ -1,0 +1,22 @@
+/* Help-page additions; the landing page continues to use styles.css unchanged. */
+.help-head .head-row { height: auto; min-height: 64px; flex-wrap: wrap; padding-top: 10px; padding-bottom: 10px; }
+.help-head .site-nav { flex-wrap: wrap; gap: 12px 22px; }
+.help-head .site-nav a[aria-current="page"] { color: var(--link); font-weight: 700; }
+.help-main { padding: 64px 0 80px; }
+.help-main h1 { font-size: clamp(2.25rem, 6vw, 4rem); letter-spacing: -.04em; line-height: 1.06; margin-bottom: 16px; }
+.help-main h2 { font-size: 1.3rem; line-height: 1.25; margin-bottom: 10px; }
+.help-main h3 { font-size: 1rem; margin: 20px 0 5px; }
+.help-lead { max-width: 65ch; color: var(--muted); font-size: 1.15rem; margin-bottom: 32px; }
+.help-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 16px; }
+.help-card { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 24px; }
+.help-card p + p { margin-top: 12px; }
+.help-card a { text-decoration: underline; text-underline-offset: .18em; }
+.help-card.wide { grid-column: 1 / -1; }
+.help-note { color: var(--muted); font-size: .9rem; }
+.help-footer { border-top: 1px solid var(--line); padding: 24px 0; color: var(--muted); }
+.help-footer nav { display: flex; gap: 16px; flex-wrap: wrap; }
+@media (max-width: 640px) {
+  .help-head .site-nav { display: flex; width: 100%; margin: 0; }
+  .help-main { padding: 40px 0 48px; }
+  .help-card { padding: 20px; }
+}

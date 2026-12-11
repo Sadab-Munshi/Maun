@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import org.maun.messenger.Messenger
+import org.maun.messenger.HomeCover
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.stateIn
@@ -74,6 +75,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val account = messenger.account
     val relay = messenger.relay
     val contacts = messenger.contacts
+    suspend fun readLinkPreview(url: String): String? = messenger.readLinkPreview(url)
+    suspend fun saveLinkPreview(url: String, value: String) = messenger.saveLinkPreview(url, value)
+
+    val callHistory = messenger.callHistory
+    fun clearCallHistory() = messenger.clearCallHistory()
+    fun deleteCallHistory(records: List<org.maun.messenger.data.CallRecord>) = messenger.deleteCallHistory(records)
     val chats = messenger.chats
     val blocked = messenger.blocked
     val waiting = messenger.waiting
@@ -383,9 +390,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * picture is shown here at once; it reaches the relay as soon as there is
      * a connection, so no one is asked to wait for one.
      */
-    fun setAvatar(uri: Uri) {
+    fun setAvatar(uri: Uri, deleteAfter: Boolean = false) {
         viewModelScope.launch {
-            val why = messenger.setAvatar(uri)
+            val why = try { messenger.setAvatar(uri) } finally {
+                if (deleteAfter) runCatching { getApplication<Application>().contentResolver.delete(uri, null, null) }
+            }
             if (why != null) attachProblem.value = why
             _avatarPending.value = messenger.avatarAwaitingUpload()
             _avatarRevision.update { it + 1 }
@@ -466,7 +475,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private val _delivery = MutableStateFlow(DeliveryUi())
+    private val _delivery = MutableStateFlow(DeliveryUi(initialized = false))
+    private val _deliveryDismissed = MutableStateFlow(settings.getString("dismissed_delivery_warning", null))
+    val deliveryDismissed: StateFlow<String?> = _deliveryDismissed.asStateFlow()
+
+    fun dismissDeliveryWarning(fingerprint: String) {
+        settings.edit { putString("dismissed_delivery_warning", fingerprint) }
+        _deliveryDismissed.value = fingerprint
+    }
 
     /** How messages arrive while Maun is closed. Call [refreshDelivery] to bring it up to date. */
     val delivery: StateFlow<DeliveryUi> = _delivery.asStateFlow()
@@ -566,11 +582,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 ?.isIgnoringBatteryOptimizations(context.packageName) == false,
             saveIncomingFiles = MediaSaver.saveIncomingFilesEnabled(context),
             chatPattern = MediaSaver.chatPatternEnabled(context),
+            showHero = HomeCover.isHeroEnabled(context),
+            linkPreviews = settings.getBoolean("link_previews", false),
         )
     }
 
     fun setSaveIncomingFiles(on: Boolean) {
         MediaSaver.setSaveIncomingFilesEnabled(getApplication(), on)
+        refreshPrivacy()
+    }
+
+    fun chooseHomeCover(accountId: String, uri: Uri) {
+        viewModelScope.launch {
+            if (HomeCover.choose(getApplication(), accountId, uri)) _avatarRevision.update { it + 1 }
+            else attachProblem.value = "That picture could not be read."
+        }
+    }
+
+    fun useProfileHomeCover(accountId: String) {
+        viewModelScope.launch {
+            HomeCover.useProfile(getApplication(), accountId)
+            _avatarRevision.update { it + 1 }
+        }
+    }
+
+    fun setLinkPreviews(on: Boolean) {
+        settings.edit { putBoolean("link_previews", on) }
+        refreshPrivacy()
+    }
+
+    fun setShowHero(on: Boolean) {
+        HomeCover.setHeroEnabled(getApplication(), on)
         refreshPrivacy()
     }
 

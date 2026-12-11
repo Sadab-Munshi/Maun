@@ -5,6 +5,13 @@ import android.widget.Toast
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -24,6 +32,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -33,6 +43,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
 import org.maun.messenger.AccountState
@@ -43,9 +54,9 @@ import org.maun.messenger.crypto.SafetyNumber
 import org.maun.messenger.network.RelayState
 
 private const val HOME = "home"
+private const val CALLS = "calls"
 private const val MY_CODE = "my-code"
 private const val ADD_CONTACT = "add-contact"
-private const val SETUP_CHECK = "setup-check"
 private const val BLOCKED = "blocked"
 private const val SETTINGS = "settings"
 private const val PROFILE = "profile"
@@ -62,18 +73,17 @@ fun AppRoot(viewModel: MainViewModel = viewModel()) {
     val account by viewModel.account.collectAsStateWithLifecycle()
     val relay by viewModel.relay.collectAsStateWithLifecycle()
     var screen by rememberSaveable { mutableStateOf(HOME) }
+    var settingsFrom by rememberSaveable { mutableStateOf(HOME) }
+    var settingsSection by rememberSaveable { mutableStateOf("") }
     val goHome = { screen = HOME }
-    // A contact's details are reached from their conversation, and lead back
-    // to it. The block list and the setup check are reached from Settings,
-    // except that the setup check can also be opened before there is an account.
+    // Contact details lead back to their conversation; profile and blocked people return to Settings.
     val goBack = {
-        val signedIn = (account as? AccountState.Present)?.registered == true
         screen = when {
             screen.startsWith(VERIFY_PREFIX) -> CONTACT_PREFIX + screen.removePrefix(VERIFY_PREFIX)
             screen.startsWith(CONTACT_PREFIX) -> CHAT_PREFIX + screen.removePrefix(CONTACT_PREFIX)
             screen == BLOCKED -> SETTINGS
             screen == PROFILE -> SETTINGS
-            screen == SETUP_CHECK && signedIn -> SETTINGS
+            screen == SETTINGS -> settingsFrom
             else -> HOME
         }
     }
@@ -195,8 +205,6 @@ fun AppRoot(viewModel: MainViewModel = viewModel()) {
                     )
                 }
 
-                screen == SETUP_CHECK -> SelfCheckScreen(onBack = goBack)
-
                 !registered -> {
                     val onboarding by viewModel.onboarding.collectAsStateWithLifecycle()
                     // The relay is built into the app, so a fresh install makes
@@ -224,7 +232,6 @@ fun AppRoot(viewModel: MainViewModel = viewModel()) {
                         relay = relay,
                         onRelayUrlChange = viewModel::onRelayUrlChange,
                         onCreate = viewModel::createAccount,
-                        onOpenSetupCheck = { screen = SETUP_CHECK },
                     )
                 }
 
@@ -307,6 +314,11 @@ fun AppRoot(viewModel: MainViewModel = viewModel()) {
                                 onSaveIncomingFiles = viewModel::setSaveIncomingFiles,
                                 onOpenProfile = { screen = PROFILE },
                                 onChatPattern = viewModel::setChatPattern,
+                                onShowHero = viewModel::setShowHero,
+                                onLinkPreviews = viewModel::setLinkPreviews,
+                                selfId = current.code.id,
+                                onChooseCover = { viewModel.chooseHomeCover(current.code.id, it) },
+                                onUseProfileCover = { viewModel.useProfileHomeCover(current.code.id) },
                                 onSentSound = viewModel::setSentSound,
                                 onIncomingSound = viewModel::setIncomingSound,
                                 onPreviewIncomingSound = viewModel::previewIncomingSound,
@@ -333,8 +345,9 @@ fun AppRoot(viewModel: MainViewModel = viewModel()) {
                                 onInstallUpdate = viewModel::installUpdate,
                                 onDismissUpdate = viewModel::dismissUpdate,
                                 onOpenBlocked = { screen = BLOCKED },
-                                onOpenSetupCheck = { screen = SETUP_CHECK },
-                                onBack = goHome,
+                                section = settingsSection,
+                                onSectionChange = { settingsSection = it },
+                                onBack = goBack,
                             )
                         }
 
@@ -343,6 +356,7 @@ fun AppRoot(viewModel: MainViewModel = viewModel()) {
                             username = username,
                             memberEmail = memberEmail,
                             onPhoto = { uri -> viewModel.setAvatar(uri) },
+                            onCameraPhoto = { uri -> viewModel.setAvatar(uri, deleteAfter = true) },
                             onRemovePhoto = { viewModel.removeAvatar() },
                             sharingPending = avatarPending,
                             verified = ownVerified,
@@ -402,6 +416,10 @@ fun AppRoot(viewModel: MainViewModel = viewModel()) {
                                 onCall = { video -> viewModel.startCall(chatPeer, video) },
                                 contactUsername = contacts.firstOrNull { it.id == chatPeer }?.username,
                                 chatPattern = privacy.chatPattern,
+                                linkPreviews = privacy.linkPreviews,
+                                previewAccount = current.code.id,
+                                readLinkPreview = viewModel::readLinkPreview,
+                                saveLinkPreview = viewModel::saveLinkPreview,
                                 peerVerified = chatPeer in badges,
                                 reactions = reactions,
                                 onReact = { messageId, emoji -> viewModel.react(chatPeer, messageId, emoji) },
@@ -495,7 +513,9 @@ fun AppRoot(viewModel: MainViewModel = viewModel()) {
                             val chats by viewModel.chats.collectAsStateWithLifecycle()
                             val lists = remember(contacts, chats) { homeLists(contacts, chats) }
                             val delivery by viewModel.delivery.collectAsStateWithLifecycle()
+                            val deliveryDismissed by viewModel.deliveryDismissed.collectAsStateWithLifecycle()
                             val pushProblem by viewModel.pushProblem.collectAsStateWithLifecycle()
+                            val privacy by viewModel.privacy.collectAsStateWithLifecycle()
                             // Permissions and push apps change outside Maun; look again on every return,
                             // and ask the relay again who carries the administrators' tick.
                             LifecycleResumeEffect(Unit) {
@@ -503,7 +523,30 @@ fun AppRoot(viewModel: MainViewModel = viewModel()) {
                                 viewModel.refreshBadges()
                                 onPauseOrDispose { }
                             }
-                            HomeScreen(
+                            val history by viewModel.callHistory.collectAsStateWithLifecycle()
+                            val pager = rememberPagerState(initialPage = if (screen == CALLS) 1 else 0, pageCount = { 2 })
+                            val scope = rememberCoroutineScope()
+                            LaunchedEffect(screen) {
+                                val target = if (screen == CALLS) 1 else 0
+                                if (pager.settledPage != target) pager.animateScrollToPage(target, animationSpec = tween(220, easing = FastOutSlowInEasing))
+                            }
+                            LaunchedEffect(pager) {
+                                snapshotFlow { pager.settledPage }.collect { page ->
+                                    if (screen == HOME || screen == CALLS) screen = if (page == 0) HOME else CALLS
+                                }
+                            }
+                            val selectPage: (Int) -> Unit = { page ->
+                                scope.launch { pager.animateScrollToPage(page, animationSpec = tween(220, easing = FastOutSlowInEasing)) }
+                            }
+                            Scaffold(contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                                bottomBar = {
+                                    Box(Modifier.navigationBarsPadding()) {
+                                        HomeDock(callsSelected = pager.currentPage == 1, onChats = { selectPage(0) },
+                                            onCalls = { selectPage(1) }, progress = pager.currentPage + pager.currentPageOffsetFraction)
+                                    }
+                                }) { padding ->
+                                HorizontalPager(state = pager, beyondViewportPageCount = 1, modifier = Modifier.fillMaxSize().padding(padding).statusBarsPadding()) { page ->
+                                    if (page == 0) HomeScreen(
                                 relay = relay,
                                 lists = lists,
                                 delivery = delivery,
@@ -511,13 +554,24 @@ fun AppRoot(viewModel: MainViewModel = viewModel()) {
                                 onChoosePushApp = viewModel::choosePushApp,
                                 onGooglePush = viewModel::setGooglePush,
                                 onDeliveryChanged = viewModel::refreshDelivery,
+                                deliveryDismissed = deliveryDismissed,
+                                onDismissDelivery = viewModel::dismissDeliveryWarning,
                                 onShowMyCode = { screen = MY_CODE },
                                 onAddContact = { screen = ADD_CONTACT },
                                 onOpenChat = { id -> screen = CHAT_PREFIX + id },
                                 onReconnect = viewModel::reconnect,
-                                onOpenSettings = { screen = SETTINGS },
+                                onOpenSettings = { settingsSection = ""; settingsFrom = HOME; screen = SETTINGS },
+                                showHero = privacy.showHero,
                                 verified = badges.keys,
-                            )
+                                selfId = (account as? AccountState.Present)?.code?.id.orEmpty(),
+                                onOpenCalls = { selectPage(1) },
+                                showDock = false,
+                            ) else CallHistoryScreen(history, contacts, badges.keys, onChats = { selectPage(0) },
+                                onCall = viewModel::startCall, onClearHistory = viewModel::clearCallHistory,
+                                onDeleteHistory = viewModel::deleteCallHistory,
+                                onOpenSettings = { settingsSection = ""; settingsFrom = CALLS; screen = SETTINGS }, showDock = false)
+                                }
+                            }
                         }
                     }
                 }

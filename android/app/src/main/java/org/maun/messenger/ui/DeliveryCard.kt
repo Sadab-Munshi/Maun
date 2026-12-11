@@ -33,6 +33,7 @@ import org.maun.messenger.push.PushApp
 
 /** How messages reach this phone while Maun is closed, as the home screen shows it. */
 data class DeliveryUi(
+    val initialized: Boolean = true,
     val notificationsAllowed: Boolean = true,
     /** The name of what wakes Maun, a push app or Google's push service, or null when nothing does. */
     val pushApp: String? = null,
@@ -46,9 +47,14 @@ data class DeliveryUi(
     /** Android has been told not to pause Maun while the phone rests. */
     val unrestricted: Boolean = true,
 ) {
+    /** A dismissal only applies to this warning; new failures remain visible. */
+    val warningFingerprint: String
+        get() = listOf(notificationsAllowed, pushApp, stayConnected, unrestricted, googleOffered,
+            pushChoices.map { it.packageName }.sorted()).joinToString("|")
+
     /** Something here stops messages from arriving, or from being announced. */
     val needsAttention: Boolean
-        get() = !notificationsAllowed || (pushApp == null && !stayConnected) || (stayConnected && !unrestricted)
+        get() = initialized && (!notificationsAllowed || (pushApp == null && !stayConnected) || (stayConnected && !unrestricted))
 }
 
 /**

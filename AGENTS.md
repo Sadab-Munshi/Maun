@@ -10,13 +10,12 @@ here stops matching the repository, fix the file in the same change.
 Maun is a private one-to-one messenger for Android with no tracking: no ads, no
 analytics, no phone number, and no message history on any server.
 
-Three parts, in one repository:
+Two parts, in one repository:
 
 | Part | What it is | Runs on |
 |---|---|---|
 | `backend/` | The relay: one Cloudflare Worker plus a Durable Object per account. TypeScript. | Cloudflare Workers, tested in Cloudflare's local runtime |
 | `android/` | The app: Kotlin, Jetpack Compose, libsignal, WebRTC, MapLibre. | Android 10 and newer |
-| `site/` | The landing page: static HTML/CSS, no browser JavaScript and no build step, plus two Pages Functions in `functions/` at the repo root (`/download`, `/releases`). See [site/README.md](site/README.md). | Cloudflare Pages (deploy from the repo root so `functions/` is included) |
 
 The version is `versionCode` and `versionName` in
 `android/app/build.gradle.kts`. Nothing else is authoritative.
@@ -233,4 +232,3 @@ and say **unverified** when a handset or outside review would be needed.
 | `docs/PLAY_PROTECT.md`, `docs/PLAY_PROTECT_APPEAL.md` | The Play Protect warning, and the appeal |
 | `docs/PERFORMANCE.md` | What the conversation screen's work costs, and what was fixed |
 | `docs/AUTHORS.md` | Who wrote what |
-| `site/README.md` | The landing page: what it is, and how to deploy it on Cloudflare Pages |

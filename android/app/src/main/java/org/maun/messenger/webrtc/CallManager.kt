@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.maun.messenger.ChatEngine
 import org.maun.messenger.Payload
+import org.maun.messenger.data.CallRecord
 import org.webrtc.AudioSource
 import org.webrtc.Camera2Enumerator
 import org.webrtc.CameraVideoCapturer
@@ -103,6 +104,9 @@ interface CallSignals {
      */
     fun ringing(peer: String?, on: Boolean, video: Boolean): Boolean
 
+    /** Persist a snapshot of a call; implementations must preserve snapshot order. */
+    fun history(record: CallRecord)
+
     /** What this phone calls [peer]. */
     fun nameOf(peer: String): String
 }
@@ -173,6 +177,7 @@ class CallManager(context: Context, private val signals: CallSignals) {
     val ownPictures = PictureSink()
 
     private var callId: String? = null
+    private var history: CallRecord? = null
     private var connection: PeerConnection? = null
     private var microphone: AudioSource? = null
     private var camera: CameraVideoCapturer? = null
@@ -215,6 +220,8 @@ class CallManager(context: Context, private val signals: CallSignals) {
         clearing?.cancel()
         val id = UUID.randomUUID().toString()
         callId = id
+        history = CallRecord(id, peer, incoming = false, video = video, startedAt = System.currentTimeMillis())
+        signals.history(history!!)
         _state.value = CallUi(peer = peer, incoming = false, phase = CallUi.Phase.Ringing, video = video, canVideo = true)
         telecom.begin(signals.nameOf(peer), incoming = false, video = video, listener = fromTelecom)
         setup = scope.launch {
@@ -252,6 +259,8 @@ class CallManager(context: Context, private val signals: CallSignals) {
         ringTimeout?.cancel()
         audio.stopRinging()
         signals.ringing(call.peer, false, call.video)
+        history = history?.copy(answered = true)
+        history?.let(signals::history)
         _state.value = call.copy(phase = CallUi.Phase.Connecting, canVideo = hasVideo(remote))
         telecom.answered(call.video)
         CallService.start(appContext, call.video)
@@ -388,11 +397,23 @@ class CallManager(context: Context, private val signals: CallSignals) {
             val kind = if (step.video) "video call" else "voice call"
             when {
                 // The phone was off or out of reach while it rang.
-                ageMillis > RING_MILLIS -> signals.note(from, "Missed $kind", missed = true)
-                current != null -> if (step.callId != callId) signals.send(from, Payload.Call(step.callId, Payload.CALL_BUSY), urgent = false)
+                ageMillis > RING_MILLIS -> {
+                    signals.note(from, "Missed $kind", missed = true)
+                    signals.history(CallRecord(step.callId, from, incoming = true, video = step.video,
+                        startedAt = System.currentTimeMillis() - ageMillis.coerceAtLeast(0), finished = true, missed = true, result = "Missed call"))
+                }
+                current != null -> if (step.callId != callId) {
+                    signals.history(CallRecord(step.callId, from, incoming = true, video = step.video,
+                        startedAt = System.currentTimeMillis() - ageMillis.coerceAtLeast(0), finished = true,
+                        missed = true, result = "Busy on another call"))
+                    signals.send(from, Payload.Call(step.callId, Payload.CALL_BUSY), urgent = false)
+                }
                 else -> {
                     clearing?.cancel()
                     callId = step.callId
+                    history = CallRecord(step.callId, from, incoming = true, video = step.video,
+                        startedAt = System.currentTimeMillis() - ageMillis.coerceAtLeast(0))
+                    signals.history(history!!)
                     offer = sdp
                     remoteSet = false
                     waitingCandidates.clear()
@@ -415,6 +436,8 @@ class CallManager(context: Context, private val signals: CallSignals) {
                 if (current.incoming || current.phase != CallUi.Phase.Ringing) return
                 ringTimeout?.cancel()
                 audio.stopRinging()
+                history = history?.copy(answered = true)
+                history?.let(signals::history)
                 _state.value = current.copy(phase = CallUi.Phase.Connecting, canVideo = hasVideo(sdp), cameraOn = current.cameraOn && hasVideo(sdp))
                 val pc = connection ?: return
                 try {
@@ -639,6 +662,12 @@ class CallManager(context: Context, private val signals: CallSignals) {
         signals.ringing(call.peer, false, call.video)
         CallService.stop(appContext)
 
+        history?.let { record ->
+            signals.history(record.copy(video = hadVideo, finished = true, missed = missed,
+                durationMillis = if (call.connectedAt != 0L) (SystemClock.elapsedRealtime() - call.connectedAt).coerceAtLeast(0) else 0,
+                result = told))
+        }
+        history = null
         val line = if (call.connectedAt != 0L) {
             "${if (hadVideo) "Video call" else "Voice call"}, ${length(SystemClock.elapsedRealtime() - call.connectedAt)}"
         } else {

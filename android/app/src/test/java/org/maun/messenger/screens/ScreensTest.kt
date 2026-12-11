@@ -104,7 +104,7 @@ class ScreensTest {
         ChatSummary(peer, seq = 1, kind = MessageKind.TEXT, text = text, outgoing = outgoing, status = status, at = now - ago, unread = unread)
 
     @Composable
-    private fun Home(relay: RelayState = RelayState.Online, delivery: DeliveryUi = DeliveryUi(pushApp = "Google's push service", google = true)) {
+    private fun Home(relay: RelayState = RelayState.Online, delivery: DeliveryUi = DeliveryUi(pushApp = "Google's push service", google = true), showHero: Boolean = false) {
         HomeScreen(
             relay = relay,
             lists = HomeLists(
@@ -127,7 +127,50 @@ class ScreensTest {
             onReconnect = {},
             onOpenSettings = {},
             verified = setOf(asha.id, zoya.id),
+            showHero = showHero,
         )
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-night-xhdpi")
+    fun homeNarrowDark() = shoot("home-narrow-dark") { Home() }
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-night-xhdpi")
+    fun homeNarrowLargeText() = shoot("home-narrow-large-text") {
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, 1.5f),
+        ) { Home() }
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-night-xhdpi")
+    fun homeHeroNarrowDark() = shoot("home-hero-narrow-dark") { Home(showHero = true) }
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-night-xhdpi")
+    fun callHistoryNarrowDark() = shoot("call-history-narrow-dark") {
+        org.maun.messenger.ui.CallHistoryScreen(
+            records = listOf(org.maun.messenger.data.CallRecord("call", asha.id, incoming = true, video = false,
+                startedAt = now, finished = true, missed = true, result = "Missed call")),
+            contacts = listOf(asha), verified = setOf(asha.id), onChats = {}, onCall = { _, _ -> },
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-night-xhdpi")
+    fun callHistoryNarrowLargeText() = shoot("call-history-narrow-large-text") {
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, 1.5f),
+        ) {
+            org.maun.messenger.ui.CallHistoryScreen(
+                records = listOf(org.maun.messenger.data.CallRecord("call", asha.id, incoming = false, video = true,
+                    startedAt = now, finished = true, answered = true, result = "Call ended", durationMillis = 65000)),
+                contacts = listOf(asha), verified = setOf(asha.id), onChats = {}, onCall = { _, _ -> },
+            )
+        }
     }
 
     private fun message(
@@ -199,8 +242,11 @@ class ScreensTest {
     private fun Settings(
         sounds: SoundChoices = SoundChoices(),
         update: UpdateState = UpdateState.Idle,
+        section: String = "",
     ) {
         SettingsScreen(
+            section = section,
+            selfId = asha.id,
             sounds = sounds,
             update = update,
             version = "0.23.0",
@@ -212,7 +258,6 @@ class ScreensTest {
             onAppLock = {},
             onBlockScreenshots = {},
             onOpenBlocked = {},
-            onOpenSetupCheck = {},
             onBack = {},
         )
     }
@@ -665,8 +710,17 @@ class ScreensTest {
     fun settingsAbout() = shoot("settings-about") { Settings() }
 
     @Test
+    @Config(qualifiers = "w320dp-h640dp-night-xhdpi")
+    fun settingsPrivacyNarrowDark() = shoot("settings-privacy-narrow-dark") { Settings(section = "Privacy & Security") }
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-xhdpi")
+    fun settingsChatsNarrow() = shoot("settings-chats-narrow") { Settings(section = "Chat Settings") }
+
+    @Test
     fun settingsSoundsSilent() = shoot("settings-sounds-silent") {
         Settings(
+            section = "Notifications & Sounds",
             sounds = SoundChoices(
                 sent = SoundSettings.SENT_SILENT,
                 incoming = SoundSettings.INCOMING_SILENT,
@@ -677,6 +731,7 @@ class ScreensTest {
     @Test
     fun settingsSoundsPhone() = shoot("settings-sounds-phone") {
         Settings(
+            section = "Notifications & Sounds",
             sounds = SoundChoices(
                 sent = SoundSettings.SENT_MAUN,
                 incoming = SoundSettings.INCOMING_SYSTEM,

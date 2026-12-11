@@ -28,6 +28,7 @@ import org.maun.messenger.network.LocationException
 import org.maun.messenger.push.LocationService
 import org.maun.messenger.network.Usernames
 import org.maun.messenger.security.DeviceFingerprint
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -55,6 +56,8 @@ import org.maun.messenger.crypto.DeviceKey
 import org.maun.messenger.crypto.Identity
 import org.maun.messenger.crypto.Recovery
 import org.maun.messenger.crypto.SignalSessions
+import org.maun.messenger.data.CallHistory
+import org.maun.messenger.data.CallRecord
 import org.maun.messenger.data.AccountEntity
 import org.maun.messenger.data.AppDatabase
 import org.maun.messenger.data.BlockedEntity
@@ -268,6 +271,43 @@ class Messenger(context: Context) {
     /** The two sounds Maun makes itself. Freed when the app closes. */
     val sounds = MessageSounds(appContext)
 
+    private sealed interface HistoryEvent {
+        data class Save(val record: CallRecord) : HistoryEvent
+        data class Delete(val records: List<CallRecord>) : HistoryEvent
+        data object Clear : HistoryEvent
+    }
+    private val historyEvents = Channel<Pair<String, HistoryEvent>>(Channel.UNLIMITED)
+    private val _callHistory = MutableStateFlow<List<CallRecord>>(emptyList())
+    val callHistory: StateFlow<List<CallRecord>> = _callHistory.asStateFlow()
+
+    /** Clears this account's local history in order with incoming call snapshots. */
+    fun clearCallHistory() {
+        val account = (_account.value as? AccountState.Present)?.code?.id ?: return
+        historyEvents.trySend(account to HistoryEvent.Clear)
+    }
+
+    fun deleteCallHistory(records: List<CallRecord>) {
+        val account = (_account.value as? AccountState.Present)?.code?.id ?: return
+        historyEvents.trySend(account to HistoryEvent.Delete(records))
+    }
+
+    private fun previewCacheKey(account: String, url: String): String {
+        val hash = java.security.MessageDigest.getInstance("SHA-256").digest(url.toByteArray(Charsets.UTF_8))
+        return "link-preview:$account:" + hash.joinToString("") { "%02x".format(it) }
+    }
+
+    suspend fun readLinkPreview(url: String): String? = withContext(Dispatchers.IO) {
+        val account = (_account.value as? AccountState.Present)?.code?.id ?: return@withContext null
+        database?.meta()?.get(previewCacheKey(account, url))
+    }
+
+    suspend fun saveLinkPreview(url: String, value: String) = withContext(Dispatchers.IO) {
+        val account = (_account.value as? AccountState.Present)?.code?.id ?: return@withContext
+        val meta = database?.meta() ?: return@withContext
+        meta.put(MetaEntry(previewCacheKey(account, url), value))
+        meta.trimPreviewCache("link-preview:$account:")
+    }
+
     /** Voice calls. One at a time; see [CallManager]. */
     val calls = CallManager(
         appContext,
@@ -296,11 +336,27 @@ class Messenger(context: Context) {
                 return true
             }
 
+            override fun history(record: CallRecord) {
+                val account = (_account.value as? AccountState.Present)?.code?.id ?: return
+                historyEvents.trySend(account to HistoryEvent.Save(record))
+            }
+
             override fun nameOf(peer: String): String = _contacts.value.firstOrNull { it.id == peer }?.name ?: "Maun"
         },
     )
 
     init {
+        scope.launch(Dispatchers.IO) {
+            for ((account, event) in historyEvents) {
+                val db = database ?: continue
+                val history = CallHistory(db.callHistory(), account)
+                when (event) {
+                    is HistoryEvent.Save -> history.save(event.record)
+                    is HistoryEvent.Delete -> history.delete(event.records)
+                    HistoryEvent.Clear -> history.clear()
+                }
+            }
+        }
         // A call needs the connection for as long as it lasts, also behind the lock screen.
         scope.launch { calls.state.collect { synchronized(this@Messenger) { connectOrDrop(linger = true) } } }
     }
@@ -354,6 +410,11 @@ class Messenger(context: Context) {
                 // like the one that was on screen when it went offline.
                 _verified.value = Badges.parse(db.meta().get(Badges.KEY))
                 _chats.value = db.chat().observeChats().first()
+                // Warm the visible rows before publishing the account, bounded to avoid
+                // slowing startup or evicting the small avatar cache on large lists.
+                val visibleIds = (_chats.value.map { it.peer } + _contacts.value.map { it.id }).distinct().take(6)
+                visibleIds.forEach { Avatars.loadShared(appContext, it) }
+                Avatars.loadShared(appContext, Avatars.SELF)
                 // What was unread before this launch is not news, and must not be
                 // announced again in the first moment the app is awake. Noting it
                 // here, rather than at the first thing the flow emits, keeps a
@@ -461,6 +522,8 @@ class Messenger(context: Context) {
         _awaiting.value = withContext(Dispatchers.IO) { db.meta().get(KEY_AWAITING) == "1" }
         auth = AuthApi(relayUrl)
         val chatScope = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]))
+        _callHistory.value = emptyList()
+        chatScope.launch { CallHistory(db.callHistory(), identity.id).observe().collect { _callHistory.value = it } }
         val chat = ChatEngine(
             selfId = identity.id,
             signal = SignalSessions(identity, registrationId, RoomSignalStorage(db.signal())),

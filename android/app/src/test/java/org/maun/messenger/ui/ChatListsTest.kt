@@ -50,6 +50,64 @@ class ChatListsTest {
     }
 
     @Test
+    fun `home search and filters preserve requests and distinguish badges from safety checks`() {
+        val asha = contact("a", "Asha")
+        val bala = contact("b", "Bala").copy(verified = false)
+        val lists = HomeLists(
+            chats = listOf(ChatRow("a", asha, summary("a", 3, "Dinner plans").copy(unread = 2)), ChatRow("b", bala, null)),
+            requests = listOf(ChatRow("unknown", null, summary("unknown", 1, "Hello there").copy(unread = 1))),
+        )
+        assertEquals(listOf("a"), filterHomeLists(lists, " dINNer ", HomeFilter.ALL, emptySet()).chats.map { it.peer })
+        assertEquals(listOf("unknown"), filterHomeLists(lists, "hello", HomeFilter.ALL, emptySet()).requests.map { it.peer })
+        assertEquals(listOf("a"), filterHomeLists(lists, "", HomeFilter.UNREAD, emptySet()).chats.map { it.peer })
+        assertEquals(listOf("unknown"), filterHomeLists(lists, "", HomeFilter.REQUESTS, emptySet()).requests.map { it.peer })
+        assertTrue(filterHomeLists(lists, "", HomeFilter.REQUESTS, emptySet()).chats.isEmpty())
+        // A badge is administrator verification, not the contact safety-number flag.
+        assertEquals(listOf("b"), filterHomeLists(lists, "", HomeFilter.VERIFIED, setOf("b")).chats.map { it.peer })
+        assertTrue(filterHomeLists(lists, "no match", HomeFilter.ALL, emptySet()).chats.isEmpty())
+    }
+
+    @Test
+    fun `only consecutive calls of the same peer direction type and status are grouped`() {
+        val base = org.maun.messenger.data.CallRecord("1", "a", incoming = false, video = false, startedAt = 10, answered = true, finished = true)
+        val groups = groupCalls(listOf(base, base.copy(id = "2"), base.copy(id = "3", missed = true),
+            base.copy(id = "4"), base.copy(id = "5", video = true), base.copy(id = "6", peer = "b")))
+        assertEquals(listOf(2, 1, 1, 1, 1), groups.map { it.count })
+        assertEquals(listOf("1", "3", "4", "5", "6"), groups.map { it.record.id })
+    }
+
+    @Test
+    fun `delivery warning stays hidden until initialized and fingerprints change with failures`() {
+        assertTrue(!DeliveryUi(initialized = false).needsAttention)
+        val warning = DeliveryUi(notificationsAllowed = false)
+        assertTrue(warning.needsAttention)
+        assertTrue(warning.warningFingerprint != warning.copy(stayConnected = true).warningFingerprint)
+        assertTrue(!DeliveryUi(pushApp = "push").needsAttention)
+    }
+
+    @Test
+    fun `missed and declined calls are unsuccessful`() {
+        val call = org.maun.messenger.data.CallRecord("1", "a", incoming = true, video = false, startedAt = 10)
+        assertTrue(callIsUnsuccessful(call.copy(missed = true)))
+        assertTrue(callIsUnsuccessful(call.copy(result = "Declined")))
+        assertTrue(!callIsUnsuccessful(call.copy(answered = true, result = "Call ended")))
+    }
+
+    @Test
+    fun `call history search matches contact direction and type without altering history`() {
+        val contacts = listOf(contact("a", "Asha"), contact("b", "Bala"))
+        val calls = listOf(
+            org.maun.messenger.data.CallRecord("1", "a", incoming = true, video = false, startedAt = 10, missed = true),
+            org.maun.messenger.data.CallRecord("2", "b", incoming = false, video = true, startedAt = 9),
+        )
+        assertEquals(listOf("1"), filterCallHistory(calls, contacts, " ASHA ").map { it.id })
+        assertEquals(listOf("1"), filterCallHistory(calls, contacts, "missed").map { it.id })
+        assertEquals(listOf("2"), filterCallHistory(calls, contacts, "video").map { it.id })
+        assertEquals(calls, filterCallHistory(calls, contacts, ""))
+        assertEquals(2, calls.size)
+    }
+
+    @Test
     fun `a file's preview says what kind of thing it is`() {
         val record = Attachment(key = "ab".repeat(32), secret = "c2VjcmV0", name = "Lease.pdf", mime = "application/pdf", size = 1000)
         fun preview(file: Attachment) = previewOf(summary("a", 1, text = file.toLocal(), kind = MessageKind.FILE))
