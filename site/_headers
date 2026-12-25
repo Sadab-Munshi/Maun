@@ -1,8 +1,7 @@
 # Cloudflare Pages response headers.
-# The page has no scripts and loads nothing from third parties, so the CSP
-# can be strict: only its own styles and images are allowed.
+# Static assets and the mobile menu script are served from this site.
 /*
-  Content-Security-Policy: default-src 'none'; style-src 'self'; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   Referrer-Policy: no-referrer
